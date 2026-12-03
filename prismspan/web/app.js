@@ -1,5 +1,5 @@
 const $ = id => document.getElementById(id);
-const categories = {nature:"自然风光", pattern:"极简抽象", anime:"动漫插画", space:"星海宇宙", city:"城市建筑", art:"数字艺术", local:"本地作品"};
+const categories = {nature:"自然风光", pattern:"极简抽象", anime:"动漫插画", space:"星海宇宙", city:"城市建筑", art:"数字艺术", people:"人像摄影", general:"精选壁纸", local:"本地作品"};
 const views = {daily:"今日精选", favorites:"我的收藏", local:"本地图库"};
 const origins = {seed:"本地精选", local:"本地导入", wallhaven:"Wallhaven", wikimedia:"Wikimedia", nasa:"NASA"};
 const weightKeys = ["nature","pattern","anime","space","city","art"];

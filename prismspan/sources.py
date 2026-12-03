@@ -36,6 +36,8 @@ LABELS = {
     "space": "星海宇宙",
     "city": "城市建筑",
     "art": "数字艺术",
+    "people": "人像摄影",
+    "general": "精选壁纸",
 }
 WIKIMEDIA_CATS = {
     "nature": ["Category:Featured_pictures_of_landscapes", "Category:Featured_pictures_of_mountains", "Category:Featured_pictures_of_water"],
@@ -413,9 +415,12 @@ class Library:
             return 0, ("请求受限，暂用本地图库" if time.monotonic() < self.retry_at else "")
         q = self.selection.choice(QUERIES[category])
         seed = uuid4().hex[:6]
-        query = urlencode({"q": q, "categories": "010" if category == "anime" else "100",
-                           "purity": "100", "sorting": "random", "seed": seed,
-                           "atleast": f"{floor[0]}x{floor[1]}"})
+        params = {"q": q, "categories": "010" if category == "anime" else "100",
+                  "purity": "100", "sorting": "random", "seed": seed,
+                  "atleast": f"{floor[0]}x{floor[1]}"}
+        if floor[0] >= floor[1]:
+            params["ratios"] = "landscape"
+        query = urlencode(params)
         added = 0
         try:
             result = json.loads(self.request("https://wallhaven.cc/api/v1/search?" + query, 2_000_000))
@@ -439,10 +444,11 @@ class Library:
                     dx, dy = int(row["dimension_x"]), int(row["dimension_y"])
                     if (not isinstance(rid, str) or rid in seen_remote or not isinstance(url, str)
                             or urlsplit(url).scheme != "https" or urlsplit(url).hostname != "w.wallhaven.cc"
-                            or dx < floor[0] or dy < floor[1]):
+                            or dx < floor[0] or dy < floor[1]
+                            or (floor[0] > floor[1] and dx < dy)):
                         continue
                     thumbs = row.get("thumbs") if isinstance(row.get("thumbs"), dict) else {}
-                    thumb = thumbs.get("large") or thumbs.get("small") or url
+                    thumb = thumbs.get("original") or thumbs.get("large") or thumbs.get("small") or url
                     item = self.register_remote(rid, f"{LABELS[category]} · {rid}", dx, dy, category, "wallhaven", url, thumb)
                     seen_remote.add(rid)
                     if item["id"] not in blocked:
@@ -610,9 +616,12 @@ class Library:
 
         def search_wallhaven(atleast_w, atleast_h):
             nonlocal last_page
-            query = urlencode({"q": en_q, "categories": cats_flag, "purity": "100",
-                               "sorting": "favorites" if keyword else "random",
-                               "page": str(page), "atleast": f"{atleast_w}x{atleast_h}"})
+            params = {"q": en_q, "categories": cats_flag, "purity": "100",
+                      "sorting": "favorites" if keyword else "random",
+                      "page": str(page), "atleast": f"{atleast_w}x{atleast_h}"}
+            if floor[0] >= floor[1]:
+                params["ratios"] = "landscape"
+            query = urlencode(params)
             ids = []
             try:
                 result = json.loads(self.request("https://wallhaven.cc/api/v1/search?" + query, 2_000_000))
@@ -627,12 +636,14 @@ class Library:
                         dx, dy = int(row["dimension_x"]), int(row["dimension_y"])
                         if (not isinstance(rid, str) or not isinstance(url, str)
                                 or urlsplit(url).scheme != "https" or urlsplit(url).hostname != "w.wallhaven.cc"
-                                or dx < atleast_w or dy < atleast_h):
+                                or dx < atleast_w or dy < atleast_h
+                                or (floor[0] > floor[1] and dx < dy)):
                             continue
                         thumbs = row.get("thumbs") if isinstance(row.get("thumbs"), dict) else {}
-                        thumb = thumbs.get("large") or thumbs.get("small") or url
-                        cat = category if category in WEIGHTS else ("anime" if row.get("category") == "anime" else "nature")
-                        title = f"{keyword or LABELS[cat]} · {rid}"
+                        thumb = thumbs.get("original") or thumbs.get("large") or thumbs.get("small") or url
+                        wh_cat = str(row.get("category") or "general")
+                        cat = category if category in WEIGHTS else (wh_cat if wh_cat in LABELS else "general")
+                        title = f"Wallhaven · {rid}"
                         item = self.register_remote(rid, title, dx, dy, cat, "wallhaven", url, thumb)
                         ids.append(item["id"])
                     except (ValueError, KeyError, TypeError):
