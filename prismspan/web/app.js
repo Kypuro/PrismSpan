@@ -541,8 +541,10 @@ for(const key of weightKeys){
 }
 $("settings").onclick=act(async()=>{
   const s=await api("settings");
+  $("orientation").value=s.orientation || "auto";
   $("rotate").checked=s.rotate;$("startup").checked=s.startup;$("source").value=s.source;
   $("proxy").value=s.proxy || "";
+  $("proxy-status").textContent = s.system_proxy ? "已检测到系统代理：" + s.system_proxy + "（留空会自动使用）" : "未检测到系统代理（留空为直连）";
   for(const k of weightKeys){const el=$("weight-"+k);if(el){el.value=Math.round((s.weights[k]||0)*100);el.oninput();}}
   $("drawer").showModal();
 });
@@ -551,8 +553,9 @@ $("drawer").onclick=e=>{if(e.target===$("drawer")){const b=$("drawer").getBoundi
 $("settings-form").onsubmit=e=>{
   e.preventDefault(); act(async()=>{
     const weights={};for(const k of weightKeys)weights[k]=Number($("weight-"+k).value)/100;
-    await api("settings",{rotate:$("rotate").checked,source:$("source").value,startup:$("startup").checked,proxy:$("proxy").value.trim(),weights});
+    await api("settings",{orientation:$("orientation").value,rotate:$("rotate").checked,source:$("source").value,startup:$("startup").checked,proxy:$("proxy").value.trim(),weights});
     $("drawer").close();toast("设置已保存");
+    if (view === "daily") await loadView("daily");
   })();
 };
 $("cleanup").onclick=act(async()=>{await api("cleanup",{});toast("缓存已清理，收藏与本地原图已保留");});

@@ -65,8 +65,13 @@ class App:
         return self.library.search(keyword, (top["width"], top["height"]), category, page)
 
     def settings(self):
+        from urllib.request import getproxies
         s = self.store.read()
-        return {**s["settings"], "weights": s["weights"], "canUndo": bool(s["history"])}
+        proxies = getproxies()
+        sys_proxy = proxies.get("https") or proxies.get("http") or proxies.get("all") or ""
+        return {**s["settings"], "orientation": s["settings"].get("orientation", "auto"),
+                "proxy": s["settings"].get("proxy", ""), "system_proxy": sys_proxy,
+                "weights": s["weights"], "canUndo": bool(s["history"])}
 
     def update_settings(self, body):
         with self.store.edit() as s:
@@ -91,6 +96,10 @@ class App:
                 if proxy and not proxy.startswith(("http://", "https://")):
                     raise ValueError("代理地址需以 http:// 或 https:// 开头")
                 s["settings"]["proxy"] = proxy
+            if "orientation" in body:
+                if body["orientation"] not in ("auto", "landscape", "portrait", "all"):
+                    raise ValueError("Invalid orientation filter")
+                s["settings"]["orientation"] = body["orientation"]
             if "startup" in body:
                 windows_startup(body["startup"])
         return self.settings()

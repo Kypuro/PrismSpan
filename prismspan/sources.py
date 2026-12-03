@@ -322,9 +322,25 @@ class Library:
                         tmp.unlink(missing_ok=True)
         return path
 
+    def _effective_orientation(self, s, floor):
+        mode = s["settings"].get("orientation", "auto")
+        if mode == "auto":
+            return "landscape" if floor[0] >= floor[1] else "portrait"
+        return mode
+
+    def _matches_orientation(self, w, h, orient):
+        if orient == "landscape":
+            return w >= h
+        if orient == "portrait":
+            return h > w
+        return True
+
     def _eligible(self, s, floor):
+        orient = self._effective_orientation(s, floor)
         return {k: i for k, i in s["items"].items() if k not in s["dismissed"]
-                and i["width"] >= floor[0] and i["height"] >= floor[1] and item_available(i)}
+                and i["width"] >= floor[0] and i["height"] >= floor[1]
+                and self._matches_orientation(i["width"], i["height"], orient)
+                and item_available(i)}
 
     def _fetch_wikimedia(self, category, floor, quota, seen_remote, blocked, deadline):
         cats = WIKIMEDIA_CATS.get(category)
@@ -413,13 +429,14 @@ class Library:
     def _fetch_wallhaven(self, category, floor, quota, seen_remote, blocked, deadline):
         if quota <= 0 or time.monotonic() < self.retry_at:
             return 0, ("请求受限，暂用本地图库" if time.monotonic() < self.retry_at else "")
+        orient = self._effective_orientation(self.store.read(), floor)
         q = self.selection.choice(QUERIES[category])
         seed = uuid4().hex[:6]
         params = {"q": q, "categories": "010" if category == "anime" else "100",
                   "purity": "100", "sorting": "random", "seed": seed,
                   "atleast": f"{floor[0]}x{floor[1]}"}
-        if floor[0] >= floor[1]:
-            params["ratios"] = "landscape"
+        if orient in ("landscape", "portrait"):
+            params["ratios"] = orient
         query = urlencode(params)
         added = 0
         try:
@@ -445,7 +462,7 @@ class Library:
                     if (not isinstance(rid, str) or rid in seen_remote or not isinstance(url, str)
                             or urlsplit(url).scheme != "https" or urlsplit(url).hostname != "w.wallhaven.cc"
                             or dx < floor[0] or dy < floor[1]
-                            or (floor[0] > floor[1] and dx < dy)):
+                            or not self._matches_orientation(dx, dy, orient)):
                         continue
                     thumbs = row.get("thumbs") if isinstance(row.get("thumbs"), dict) else {}
                     thumb = thumbs.get("original") or thumbs.get("large") or thumbs.get("small") or url
@@ -612,6 +629,7 @@ class Library:
         min_h = min(floor[1], 2160) if keyword else floor[1]
         found = []
         notes = []
+        orient = self._effective_orientation(self.store.read(), floor)
         last_page = 1
 
         def search_wallhaven(atleast_w, atleast_h):
@@ -619,8 +637,8 @@ class Library:
             params = {"q": en_q, "categories": cats_flag, "purity": "100",
                       "sorting": "favorites" if keyword else "random",
                       "page": str(page), "atleast": f"{atleast_w}x{atleast_h}"}
-            if floor[0] >= floor[1]:
-                params["ratios"] = "landscape"
+            if orient in ("landscape", "portrait"):
+                params["ratios"] = orient
             query = urlencode(params)
             ids = []
             try:
@@ -637,7 +655,7 @@ class Library:
                         if (not isinstance(rid, str) or not isinstance(url, str)
                                 or urlsplit(url).scheme != "https" or urlsplit(url).hostname != "w.wallhaven.cc"
                                 or dx < atleast_w or dy < atleast_h
-                                or (floor[0] > floor[1] and dx < dy)):
+                                or not self._matches_orientation(dx, dy, orient)):
                             continue
                         thumbs = row.get("thumbs") if isinstance(row.get("thumbs"), dict) else {}
                         thumb = thumbs.get("original") or thumbs.get("large") or thumbs.get("small") or url

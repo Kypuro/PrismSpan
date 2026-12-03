@@ -31,6 +31,7 @@ def valid_state(s):
             or settings["source"] not in ("daily", "favorites")
             or ("offsets" in settings and not isinstance(settings["offsets"], dict))
             or ("proxy" in settings and not isinstance(settings["proxy"], str))
+            or ("orientation" in settings and settings["orientation"] not in ("auto", "landscape", "portrait", "all"))
             or any(type(s["weights"].get(c)) not in (int,float) or not 0 <= s["weights"][c] <= 1 for c in CORE_WEIGHTS)
             or any(c in s["weights"] and (type(s["weights"][c]) not in (int,float) or not 0 <= s["weights"][c] <= 1) for c in WEIGHTS)):
         return False
