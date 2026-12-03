@@ -12,8 +12,9 @@
       <div class="brand"><img src="/prism.svg" alt=""><span>PrismSpan</span></div>
       <nav aria-label="图库"><span class="indicator"></span>
         <button class="tab active" data-view="daily" aria-current="page"><i data-icon="aperture"></i>今日精选</button>
+        <button class="tab" data-view="discover"><i data-icon="images"></i>探索发现</button>
         <button class="tab" data-view="favorites"><i data-icon="heart"></i>我的收藏</button>
-        <button class="tab" data-view="local"><i data-icon="folder-open"></i>导入本地</button>
+        <button class="tab" data-view="local"><i data-icon="folder-open"></i>本地图库</button>
       </nav>
       <div class="tools"><button id="refresh" class="icon-btn" title="换一批精选"><i data-icon="refresh-cw"></i></button>
         <button id="undo" class="icon-btn" title="撤销上次壁纸" disabled><i data-icon="undo-2"></i></button>
@@ -51,13 +52,9 @@
       <section class="collection">
         <div class="section-line"><div class="gallery-heading"><h2 id="gallery-title">今日精选</h2><span class="count" id="count">0</span></div>
           <div class="collection-actions"><span id="gallery-date" class="digits"></span>
-            <div class="mode-pill layout-pill" role="group" aria-label="图库布局">
-              <button type="button" class="mode-btn active" id="layout-grid">网格</button>
-              <button type="button" class="mode-btn" id="layout-masonry">瀑布流</button>
-            </div>
             <button class="secondary" id="import-btn" hidden><i data-icon="plus"></i>导入图片</button></div>
         </div>
-        <div id="discover-bar" class="discover-bar">
+        <div id="discover-bar" class="discover-bar" hidden>
           <div class="chip-row" id="cat-chips" role="group" aria-label="分类筛选">
             <button type="button" class="chip active" data-cat="">全部</button>
             <button type="button" class="chip" data-cat="nature">自然风光</button>

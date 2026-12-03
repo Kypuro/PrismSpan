@@ -1,6 +1,6 @@
 const $ = id => document.getElementById(id);
 const categories = {nature:"自然风光", pattern:"极简抽象", anime:"动漫插画", space:"星海宇宙", city:"城市建筑", art:"数字艺术", people:"人像摄影", general:"精选壁纸", local:"本地作品"};
-const views = {daily:"今日精选", favorites:"我的收藏", local:"本地图库"};
+const views = {daily:"今日精选", discover:"探索发现", favorites:"我的收藏", local:"本地图库"};
 const origins = {seed:"本地精选", local:"本地导入", wallhaven:"Wallhaven", wikimedia:"Wikimedia", nasa:"NASA"};
 const weightKeys = ["nature","pattern","anime","space","city","art"];
 const base = () => ({offset_x:0, offset_y:0, zoom:1});
@@ -9,8 +9,7 @@ let topology, items = [], selected, crop = base(), view = "daily", ticket = 0, f
 let dragging, pendingApply = false, busyRefresh = false, importing = false, toastTimer, date = "";
 let activeLayer = 0, previousImage = "", saveQueue = Promise.resolve();
 let alignMode = false, activeMonitor = 1, monitorOffsets = {};
-let layoutMode = localStorage.getItem("prismspan.layout") === "masonry" ? "masonry" : "grid", busyMore = false;
-let masonryCols = [], masonryHeights = [], masonryColCount = 0;
+let busyMore = false, masonryCols = [], masonryHeights = [], masonryColCount = 0;
 let idleTimer = null, idlePrefetches = 0, lastMoreAt = 0, activeCat = "", activeQuery = "";
 let searchPage = 1, searchHasMore = true;
 
@@ -251,16 +250,12 @@ function appendMasonryItems(list) {
     masonryHeights[minIdx] += (1 / ratio) + 0.08;
   }
 }
-function setLayout(mode) {
-  const next = mode === "masonry" ? "masonry" : "grid";
-  const changed = next !== layoutMode;
-  layoutMode = next;
-  localStorage.setItem("prismspan.layout", layoutMode);
-  $("layout-grid").classList.toggle("active", layoutMode === "grid");
-  $("layout-masonry").classList.toggle("active", layoutMode === "masonry");
-  $("gallery").classList.toggle("masonry", layoutMode === "masonry");
-  $("more-wrap").hidden = view !== "daily" || items.length === 0;
-  if (changed && items.length) renderGrid();
+function setActiveTab(name) {
+  document.querySelectorAll(".tab").forEach((b, i) => {
+    b.classList.toggle("active", b.dataset.view === name);
+    if (b.dataset.view === name) { b.setAttribute("aria-current", "page"); document.querySelector("nav").style.setProperty("--tab", i); }
+    else b.removeAttribute("aria-current");
+  });
 }
 function buildTile(i) {
   const current = selected?.id===i.id;
@@ -293,8 +288,8 @@ function buildTile(i) {
 }
 async function loadMore(opts = {}) {
   const silent = Boolean(opts.silent);
+  if (busyMore || busyRefresh || view !== "discover" || items.length >= 160) return false;
   const inSearch = Boolean(activeCat || activeQuery);
-  if (busyMore || busyRefresh || view !== "daily" || items.length >= 160) return false;
   if (inSearch && !searchHasMore) return false;
   if (silent && Date.now() - lastMoreAt < 2000) return false;
   busyMore = true;
@@ -311,17 +306,15 @@ async function loadMore(opts = {}) {
     if (fresh.length) {
       items = [...items, ...fresh];
       $("count").textContent = items.length;
-      if (layoutMode === "masonry" && masonryCols.length) {
+      if (masonryCols.length) {
         appendMasonryItems(fresh);
       } else {
-        const frag = document.createDocumentFragment();
-        for (const item of fresh) frag.append(buildTile(item));
-        $("gallery").append(frag);
+        renderGrid();
       }
       for (const item of fresh) {
         if (item.available) { const pre = new Image(); pre.src = "/api/thumbnail/" + item.id; }
       }
-      if (!silent) toast("已追加 " + fresh.length + " 张新精选");
+      if (!silent) toast("已追加 " + fresh.length + " 张新作品");
       return true;
     } else {
       if (inSearch) searchHasMore = false;
@@ -331,21 +324,21 @@ async function loadMore(opts = {}) {
   } finally {
     busyMore = false;
     $("load-more").disabled = false;
-    $("load-more").textContent = (items.length >= 160 || (inSearch && !searchHasMore)) ? "已加载全部结果" : "加载更多精选";
+    $("load-more").textContent = (items.length >= 160 || (inSearch && !searchHasMore)) ? "已加载全部结果" : "加载更多作品";
   }
 }
 function remainingScrollPx() {
   return document.documentElement.scrollHeight - (window.scrollY + window.innerHeight);
 }
 function checkScrollLoad() {
-  if (view !== "daily" || items.length === 0 || items.length >= 120) return;
+  if (view !== "discover" || items.length === 0 || items.length >= 160) return;
   if (remainingScrollPx() < 1200) act(() => loadMore({silent: true}))();
 }
 function scheduleIdlePrefetch() {
   clearTimeout(idleTimer);
-  if (view !== "daily" || items.length === 0 || items.length >= 120) return;
+  if (view !== "discover" || items.length === 0 || items.length >= 160) return;
   idleTimer = setTimeout(async () => {
-    if (document.hidden || view !== "daily" || idlePrefetches >= 3 || remainingScrollPx() > 3600) return;
+    if (document.hidden || view !== "discover" || idlePrefetches >= 3 || remainingScrollPx() > 3600) return;
     idlePrefetches++;
     const ok = await loadMore({silent: true}).catch(() => false);
     if (ok && idlePrefetches < 3 && remainingScrollPx() < 3000) scheduleIdlePrefetch();
@@ -354,23 +347,16 @@ function scheduleIdlePrefetch() {
 function renderGrid() {
   $("count").textContent = items.length;
   const gallery = $("gallery");
-  gallery.classList.toggle("masonry", layoutMode === "masonry");
-  if (layoutMode === "masonry") {
-    masonryColCount = calcMasonryCols();
-    masonryCols = Array.from({length: masonryColCount}, () => element("div", "masonry-col"));
-    masonryHeights = new Array(masonryColCount).fill(0);
-    gallery.replaceChildren(...masonryCols);
-    appendMasonryItems(items);
-  } else {
-    masonryCols = [];
-    masonryHeights = [];
-    masonryColCount = 0;
-    gallery.replaceChildren(...items.map(buildTile));
-  }
+  gallery.classList.add("masonry");
+  masonryColCount = calcMasonryCols();
+  masonryCols = Array.from({length: masonryColCount}, () => element("div", "masonry-col"));
+  masonryHeights = new Array(masonryColCount).fill(0);
+  gallery.replaceChildren(...masonryCols);
+  appendMasonryItems(items);
   $("empty").hidden = items.length!==0;
-  $("more-wrap").hidden = view !== "daily" || items.length === 0;
-  $("empty").querySelector("h3").textContent = {daily:"暂无匹配当前画布的精选",favorites:"还没有收藏的构图",local:"本地图库为空"}[view];
-  $("empty-action").textContent = view==="favorites" ? "查看今日精选" : "导入本地图片";
+  $("more-wrap").hidden = view !== "discover" || items.length === 0 || (Boolean(activeCat || activeQuery) && !searchHasMore);
+  $("empty").querySelector("h3").textContent = {daily:"暂无匹配当前画布的今日精选",discover:"暂未找到匹配的壁纸",favorites:"还没有收藏的构图",local:"本地图库为空"}[view];
+  $("empty-action").textContent = view==="favorites" ? "逛逛今日精选" : view==="discover" ? "重置筛选" : "导入本地图片";
 }
 async function runSearch(cat = activeCat, q = activeQuery) {
   activeCat = cat;
@@ -378,22 +364,26 @@ async function runSearch(cat = activeCat, q = activeQuery) {
   searchPage = 1;
   searchHasMore = true;
   idlePrefetches = 0;
+  view = "discover";
+  setActiveTab("discover");
+  $("discover-bar").hidden = false;
+  $("import-btn").hidden = true;
+  $("gallery-date").textContent = "";
   document.querySelectorAll("#cat-chips .chip").forEach(c => c.classList.toggle("active", c.dataset.cat === activeCat));
   $("search-input").value = activeQuery;
-  if (!activeCat && !activeQuery) return loadView("daily");
   const n = ++ticket;
   $("gallery-loading").hidden = false;
   $("empty").hidden = true;
   try {
-    const data = await api("search", {q: activeQuery, category: activeCat, page: 1});
+    const data = (activeCat || activeQuery)
+      ? await api("search", {q: activeQuery, category: activeCat, page: 1})
+      : await api("more", {});
     if (n !== ticket) return;
-    view = "daily";
     items = data.items || [];
-    searchHasMore = Boolean(data.has_more);
-    $("gallery-title").textContent = activeQuery ? "搜索 · " + activeQuery : categories[activeCat] || "今日精选";
+    searchHasMore = (activeCat || activeQuery) ? Boolean(data.has_more) : true;
+    $("gallery-title").textContent = activeQuery ? "探索 · " + activeQuery : activeCat ? "探索 · " + categories[activeCat] : "探索发现";
     renderGrid();
-    $("more-wrap").hidden = items.length === 0 || !searchHasMore;
-    $("load-more").textContent = "加载更多结果";
+    $("load-more").textContent = "加载更多作品";
     if (items.length) select(items[0]);
     if (data.notice) toast(data.notice);
     scheduleIdlePrefetch();
@@ -402,11 +392,13 @@ async function runSearch(cat = activeCat, q = activeQuery) {
   }
 }
 async function loadView(next, preferred=null, refresh=false) {
+  if (next === "discover") {
+    return runSearch(refresh ? "" : activeCat, refresh ? "" : activeQuery);
+  }
   const n = ++ticket, oldId = selected?.id;
-  activeCat = ""; activeQuery = "";
-  document.querySelectorAll("#cat-chips .chip").forEach(c => c.classList.toggle("active", c.dataset.cat === ""));
-  if ($("search-input")) $("search-input").value = "";
-  $("discover-bar").hidden = next !== "daily";
+  clearTimeout(idleTimer);
+  $("discover-bar").hidden = true;
+  $("more-wrap").hidden = true;
   if (items.length === 0 || refresh) $("gallery-loading").hidden = false;
   flushWheelSave();
   await saveQueue;
@@ -414,12 +406,8 @@ async function loadView(next, preferred=null, refresh=false) {
     const data = await api(refresh?"refresh":next,refresh?{}:undefined);
     if (n!==ticket) return;
     view=next; items=data.items; date=data.date || "";
-    document.querySelectorAll(".tab").forEach((b,i)=>{
-      b.classList.toggle("active",b.dataset.view===view);
-      if (b.dataset.view===view) { b.setAttribute("aria-current","page"); document.querySelector("nav").style.setProperty("--tab",i); }
-      else b.removeAttribute("aria-current");
-    });
-    $("gallery-title").textContent=views[view]; $("gallery-date").textContent=date.replaceAll("-"," / ");
+    setActiveTab(view);
+    $("gallery-title").textContent=views[view]; $("gallery-date").textContent=view==="daily" ? date.replaceAll("-"," / ") : "";
     $("import-btn").hidden=view!=="local";
     const found = items.find(i=>i.id===(preferred||oldId));
     if (found && found.id===oldId && !preferred) {
@@ -560,7 +548,7 @@ $("settings-form").onsubmit=e=>{
 };
 $("cleanup").onclick=act(async()=>{await api("cleanup",{});toast("缓存已清理，收藏与本地原图已保留");});
 $("import-btn").onclick=()=>$("files").click();
-$("empty-action").onclick=act(()=>view==="favorites"?loadView("daily"):$("files").click());
+$("empty-action").onclick=act(()=>view==="favorites"?loadView("daily"):view==="discover"?runSearch("",""):$("files").click());
 async function upload(files){
   if(importing)return;importing=true;
   let last, count=0, error="";
@@ -594,11 +582,9 @@ $("search-form").onsubmit = e => {
   e.preventDefault();
   act(() => runSearch(activeCat, $("search-input").value))();
 };
-$("layout-grid").onclick=()=>setLayout("grid");
-$("layout-masonry").onclick=()=>setLayout("masonry");
 $("load-more").onclick=act(()=>loadMore({silent:false}));
 window.addEventListener("resize", () => {
-  if (layoutMode === "masonry" && items.length && calcMasonryCols() !== masonryColCount) renderGrid();
+  if (items.length && calcMasonryCols() !== masonryColCount) renderGrid();
 });
 window.addEventListener("scroll", () => {
   idlePrefetches = 0;
@@ -607,7 +593,6 @@ window.addEventListener("scroll", () => {
 }, {passive: true});
 window.addEventListener("pointerdown", () => { idlePrefetches = 0; scheduleIdlePrefetch(); }, {passive: true});
 new IntersectionObserver(entries => {
-  if (view === "daily" && entries.some(e => e.isIntersecting)) act(() => loadMore({silent: true}))();
+  if (view === "discover" && entries.some(e => e.isIntersecting)) act(() => loadMore({silent: true}))();
 }, {rootMargin: "1200px"}).observe($("more-wrap"));
-setLayout(layoutMode);
-act(async()=>{const [t,s]=await Promise.all([api("topology"),api("settings")]);setupTopology(t);$("undo").disabled=!s.canUndo;await loadView("daily");scheduleIdlePrefetch();})();
+act(async()=>{const [t,s]=await Promise.all([api("topology"),api("settings")]);setupTopology(t);$("undo").disabled=!s.canUndo;await loadView("daily");})();

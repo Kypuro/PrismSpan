@@ -542,7 +542,7 @@ class Library:
             s = self.store.read()
             eligible = self._eligible(s, floor)
             prev = s["daily"]
-            old = [k for k in prev.get("ids", []) if k in eligible]
+            old = [k for k in prev.get("ids", []) if k in eligible][:8]
             same = prev.get("date") == today and prev.get("floor") == list(floor)
             if same and not refresh and old:
                 return {"items": [public(eligible[k], s) for k in old], "notice": "", "date": today}
