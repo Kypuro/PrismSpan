@@ -43,6 +43,16 @@ WIKIMEDIA_CATS = {
     "city": ["Category:Featured_pictures_of_architecture", "Category:Featured_pictures_of_night"],
 }
 NASA_QUERIES = ["webb nebula", "hubble galaxy", "earth from orbit", "aurora iss", "milky way"]
+ZH_SEARCH_MAP = {
+    "美女": "portrait woman", "小姐姐": "portrait girl", "人像": "portrait", "女生": "woman portrait",
+    "自然": "nature landscape", "风景": "landscape scenery", "雪山": "snow mountain", "森林": "misty forest",
+    "湖泊": "mountain lake", "极光": "aurora", "星空": "starry sky", "宇宙": "space nebula", "银河": "milky way",
+    "赛博朋克": "cyberpunk", "城市": "city skyline", "夜景": "night city", "建筑": "architecture",
+    "动漫": "anime", "二次元": "anime scenery", "插画": "illustration", "极简": "minimalism",
+    "抽象": "abstract dark", "几何": "geometric", "汽车": "supercar", "超跑": "sports car",
+    "海洋": "ocean", "海边": "coast ocean", "落日": "sunset", "日落": "sunset", "云": "clouds",
+    "猫": "cat", "动物": "wildlife", "游戏": "video games", "樱花": "sakura", "机甲": "mecha",
+}
 SEED_TITLES = {"nature_lake_6k": "湖山之间", "nature_mist_valley_6k": "雾谷晨光",
                "nature_teal_peak_5k": "青色山脊", "nature_torii_forest_5k": "林间鸟居",
                "pattern_geo_8k": "暗面几何", "pattern_dark_silk_6k": "墨色丝绸",
@@ -571,52 +581,127 @@ class Library:
             s = self.store.read()
             return {"items": [public(eligible[k], s) for k in added], "notice": note, "date": today}
 
+    def _translate_query(self, keyword):
+        kw = keyword.strip()
+        if not kw:
+            return ""
+        if kw in ZH_SEARCH_MAP:
+            return ZH_SEARCH_MAP[kw]
+        parts = []
+        rem = kw
+        for zh, en in ZH_SEARCH_MAP.items():
+            if zh in rem:
+                parts.append(en)
+                rem = rem.replace(zh, " ").strip()
+        return " ".join([*parts, rem]).strip() if parts else kw
+
     def search(self, keyword, floor, category=""):
         keyword = str(keyword or "").strip()[:80]
         if not keyword and category not in WEIGHTS:
             return self.daily(floor, False)
-        q = keyword or self.selection.choice(QUERIES[category])
-        cats_flag = "010" if category == "anime" else ("110" if not category else "100")
-        query = urlencode({"q": q, "categories": cats_flag, "purity": "100",
-                           "sorting": "relevance" if keyword else "random",
-                           "seed": uuid4().hex[:6], "atleast": f"{floor[0]}x{floor[1]}"})
+        en_q = self._translate_query(keyword) if keyword else self.selection.choice(QUERIES[category])
+        cats_flag = "010" if category == "anime" else ("111" if not category else "100")
+        min_w = min(floor[0], 3840) if keyword else floor[0]
+        min_h = min(floor[1], 2160) if keyword else floor[1]
         found = []
-        note = ""
-        try:
-            result = json.loads(self.request("https://wallhaven.cc/api/v1/search?" + query, 2_000_000))
-            rows = result.get("data", []) if isinstance(result, dict) else []
-            for row in rows[:24]:
-                if not isinstance(row, dict):
-                    continue
-                try:
-                    rid, url = row["id"], row["path"]
-                    dx, dy = int(row["dimension_x"]), int(row["dimension_y"])
-                    if (not isinstance(rid, str) or not isinstance(url, str)
-                            or urlsplit(url).scheme != "https" or urlsplit(url).hostname != "w.wallhaven.cc"
-                            or dx < floor[0] or dy < floor[1]):
+        notes = []
+
+        def search_wallhaven(atleast_w, atleast_h):
+            query = urlencode({"q": en_q, "categories": cats_flag, "purity": "100",
+                               "sorting": "favorites" if keyword else "random",
+                               "seed": uuid4().hex[:6], "atleast": f"{atleast_w}x{atleast_h}"})
+            ids = []
+            try:
+                result = json.loads(self.request("https://wallhaven.cc/api/v1/search?" + query, 2_000_000))
+                rows = result.get("data", []) if isinstance(result, dict) else []
+                for row in rows[:24]:
+                    if not isinstance(row, dict):
                         continue
-                    thumbs = row.get("thumbs") if isinstance(row.get("thumbs"), dict) else {}
-                    thumb = thumbs.get("large") or thumbs.get("small") or url
-                    cat = category if category in WEIGHTS else ("anime" if row.get("category") == "anime" else "nature")
-                    title = f"{keyword or LABELS[cat]} · {rid}"
-                    item = self.register_remote(rid, title, dx, dy, cat, "wallhaven", url, thumb)
-                    found.append(item["id"])
-                except (ValueError, KeyError, TypeError):
-                    continue
-        except HTTPError as exc:
-            note = f"搜索受限（HTTP {exc.code}），已展示本地匹配"
-        except (OSError, ValueError, KeyError, TypeError):
-            note = "在线搜索暂不可用，已展示本地匹配"
+                    try:
+                        rid, url = row["id"], row["path"]
+                        dx, dy = int(row["dimension_x"]), int(row["dimension_y"])
+                        if (not isinstance(rid, str) or not isinstance(url, str)
+                                or urlsplit(url).scheme != "https" or urlsplit(url).hostname != "w.wallhaven.cc"
+                                or dx < atleast_w or dy < atleast_h):
+                            continue
+                        thumbs = row.get("thumbs") if isinstance(row.get("thumbs"), dict) else {}
+                        thumb = thumbs.get("large") or thumbs.get("small") or url
+                        cat = category if category in WEIGHTS else ("anime" if row.get("category") == "anime" else "nature")
+                        title = f"{keyword or LABELS[cat]} · {rid}"
+                        item = self.register_remote(rid, title, dx, dy, cat, "wallhaven", url, thumb)
+                        ids.append(item["id"])
+                    except (ValueError, KeyError, TypeError):
+                        continue
+            except HTTPError as exc:
+                notes.append(f"Wallhaven {exc.code}")
+            except (OSError, ValueError, KeyError, TypeError):
+                notes.append("Wallhaven 暂不可用")
+            return ids
+
+        def search_wikimedia():
+            if category == "anime":
+                return []
+            params = urlencode({
+                "action": "query", "generator": "search", "gsrnamespace": "6",
+                "gsrsearch": en_q, "gsrlimit": "15",
+                "prop": "imageinfo", "iiprop": "url|size|mime", "iiurlwidth": "1280", "format": "json",
+            })
+            ids = []
+            try:
+                result = json.loads(self.request("https://commons.wikimedia.org/w/api.php?" + params, 2_000_000))
+                if not isinstance(result, dict):
+                    return []
+                pages = list((result.get("query") or {}).get("pages", {}).values())
+                for page in pages:
+                    ii = (page.get("imageinfo") or [{}])[0]
+                    w, h, mime, url = int(ii.get("width") or 0), int(ii.get("height") or 0), ii.get("mime", ""), ii.get("url", "")
+                    thumb = ii.get("thumburl") or url
+                    rid = "wm:" + str(page.get("pageid", ""))
+                    if (mime not in ("image/jpeg", "image/png") or not url.startswith("https://upload.wikimedia.org/")
+                            or w < min_w or h < min_h or w * h > 64_000_000 or not (1.15 <= w / max(1, h) <= 2.4)):
+                        continue
+                    raw_title = Path(str(page.get("title", "")).replace("File:", "")).stem.replace("_", " ")[:32]
+                    cat = category if category in WEIGHTS else "nature"
+                    item = self.register_remote(rid, f"{keyword or LABELS[cat]} · {raw_title}", w, h, cat, "wikimedia", url, thumb)
+                    ids.append(item["id"])
+            except (HTTPError, OSError, ValueError, KeyError, TypeError):
+                pass
+            return ids
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            f_wh = pool.submit(search_wallhaven, floor[0], floor[1])
+            f_wm = pool.submit(search_wikimedia)
+            found.extend(f_wh.result())
+            found.extend(f_wm.result())
+
+        if keyword and len(found) < 8 and (min_w < floor[0] or min_h < floor[1]):
+            found.extend(search_wallhaven(min_w, min_h))
+
         s = self.store.read()
-        eligible = self._eligible(s, floor)
+        items_map = s["items"]
         if not found:
             kw_low = keyword.lower()
-            found = [k for k, it in eligible.items()
-                     if (not category or it["category"] == category)
+            found = [k for k, it in items_map.items()
+                     if k not in s["dismissed"] and item_available(it)
+                     and it["width"] >= min_w and it["height"] >= min_h
+                     and (not category or it["category"] == category)
                      and (not kw_low or kw_low in it["title"].lower() or kw_low in it["category"].lower())]
-        deduped = self._pick_unique(list(dict.fromkeys(found)), eligible, s["weights"], [], 20)
-        s = self.store.read()
-        return {"items": [public(eligible[k], s) for k in deduped if k in eligible], "notice": note, "date": date.today().isoformat()}
+        # Fast non-blocking visual dedupe using already-known dHashes (zero thumbnail wait!)
+        seen_ids, seen_hashes, unique = set(), [], []
+        for k in found:
+            if k in seen_ids or k not in items_map or k in s["dismissed"]:
+                continue
+            dh = items_map[k].get("dhash", "")
+            if visual_duplicate(dh, seen_hashes):
+                continue
+            seen_ids.add(k)
+            if dh and int(dh, 16) not in (0, 0xFFFFFFFFFFFFFFFF):
+                seen_hashes.append(int(dh, 16))
+            unique.append(k)
+            if len(unique) >= 24:
+                break
+        note = (" · ".join(notes) + "，已展示可用结果") if (notes and not unique) else ""
+        return {"items": [public(items_map[k], s) for k in unique], "notice": note, "date": date.today().isoformat()}
 
     def clear_cache(self):
         with self.batch_lock, self.img_lock:
