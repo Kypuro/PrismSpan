@@ -147,6 +147,9 @@ function draw() {
 }
 function redraw() { if (!frame) frame = requestAnimationFrame(draw); }
 new ResizeObserver(redraw).observe($("fit"));
+function thumbSrc(item) {
+  return item?.thumb_url || ("/api/thumbnail/" + item.id);
+}
 function showSelection() {
   const i = selected, available = Boolean(i?.available);
   $("title").textContent = i?.title || "未选择作品"; $("title").title = i?.title || "";
@@ -159,15 +162,20 @@ function showSelection() {
   toggled($("favorite"), Boolean(i?.favorite));
   $("favorite").title = i?.favorite ? "取消收藏" : "收藏当前构图";
   $("favorite").setAttribute("aria-label", $("favorite").title);
-  const thumbUrl = available ? "/api/thumbnail/" + i.id : "";
-  const fullUrl = available ? "/api/image/" + i.id : "";
+  const thumbUrl = available ? thumbSrc(i) : "";
+  const fullUrl = available ? (i.thumb_url || ("/api/image/" + i.id)) : "";
   for (const img of $("stage").querySelectorAll("img")) {
     if (available) {
       if (img.dataset.loadedId !== i.id) {
+        img.referrerPolicy = "no-referrer";
         img.src = thumbUrl;
-        const hi = new Image();
-        hi.onload = () => { if (selected?.id === i.id) { img.src = fullUrl; img.dataset.loadedId = i.id; } };
-        hi.src = fullUrl;
+        if (fullUrl !== thumbUrl) {
+          const hi = new Image();
+          hi.onload = () => { if (selected?.id === i.id) { img.src = fullUrl; img.dataset.loadedId = i.id; } };
+          hi.src = fullUrl;
+        } else {
+          img.dataset.loadedId = i.id;
+        }
       }
     } else {
       img.removeAttribute("src");
@@ -265,7 +273,7 @@ function buildTile(i) {
   if (i.width && i.height) art.style.setProperty("--ratio", String(clip(i.width / i.height, 0.72, 2.2)));
   btn.setAttribute("aria-label",i.title); btn.setAttribute("aria-pressed",String(current));
   if (i.available) {
-    const img = element("img"); img.loading = "lazy"; img.decoding = "async"; img.alt = ""; img.src = "/api/thumbnail/" + i.id;
+    const img = element("img"); img.loading = "lazy"; img.decoding = "async"; img.referrerPolicy = "no-referrer"; img.alt = ""; img.src = thumbSrc(i);
     art.append(img);
   } else { art.classList.add("unavailable"); art.textContent = "原图缺失"; }
   const res = Math.max(i.width,i.height);
@@ -312,7 +320,7 @@ async function loadMore(opts = {}) {
         renderGrid();
       }
       for (const item of fresh) {
-        if (item.available) { const pre = new Image(); pre.src = "/api/thumbnail/" + item.id; }
+        if (item.available) { const pre = new Image(); pre.referrerPolicy = "no-referrer"; pre.src = thumbSrc(item); }
       }
       if (!silent) toast("已追加 " + fresh.length + " 张新作品");
       return true;

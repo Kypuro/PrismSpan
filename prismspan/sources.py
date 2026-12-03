@@ -119,9 +119,11 @@ def item_available(item):
 
 
 def public(item, state):
+    use_direct = not state.get("settings", {}).get("proxy", "").strip()
     return {**{k: item[k] for k in ("id", "title", "width", "height", "category", "origin")},
             "available": item_available(item), "favorite": item["id"] in state["favorites"],
-            "crop": state["favorites"].get(item["id"])}
+            "crop": state["favorites"].get(item["id"]),
+            "thumb_url": item.get("thumb_url", "") if (use_direct and not (item.get("path") and Path(item["path"]).is_file())) else ""}
 
 
 class Library:
