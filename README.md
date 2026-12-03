@@ -29,7 +29,7 @@
 
 ### 方式二：从源码运行
 ```bash
-git clone https://github.com/<your-username>/PrismSpan.git
+git clone https://github.com/Kypuro/PrismSpan.git
 cd PrismSpan
 pip install -r requirements.txt
 python -m prismspan.main
