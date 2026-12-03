@@ -110,7 +110,7 @@ pytest -v
 ## Roadmap
 
 - [ ] Physical PPI scaling compensation for mixed screen sizes (e.g., 27" 2K + 24" 1080p)
-- [ ] Built-in UI language switcher (English / 简体中文)
+- [x] Built-in UI language switcher (English / 简体中文)
 - [ ] Optional Wallhaven API key support for personal collections & NSFW toggle
 
 ---

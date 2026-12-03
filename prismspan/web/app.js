@@ -1,7 +1,69 @@
 const $ = id => document.getElementById(id);
-const categories = {nature:"自然风光", pattern:"极简抽象", anime:"动漫插画", space:"星海宇宙", city:"城市建筑", art:"数字艺术", people:"人像摄影", general:"精选壁纸", local:"本地作品"};
-const views = {daily:"今日精选", discover:"探索发现", favorites:"我的收藏", local:"本地图库"};
-const origins = {seed:"本地精选", local:"本地导入", wallhaven:"Wallhaven", wikimedia:"Wikimedia", nasa:"NASA"};
+const I18N = {
+  zh: {
+    categories: {nature:"自然风光", pattern:"极简抽象", anime:"动漫插画", space:"星海宇宙", city:"城市建筑", art:"数字艺术", people:"人像摄影", general:"精选壁纸", local:"本地作品"},
+    views: {daily:"今日精选", discover:"探索发现", favorites:"我的收藏", local:"本地图库"},
+    origins: {seed:"本地精选", local:"本地导入", wallhaven:"Wallhaven", wikimedia:"Wikimedia", nasa:"NASA"},
+    studio: "构图工作台", connected: n => n + " 台显示器已连接", detecting: "正在检测显示器",
+    modePan: "移动画面", modeAlign: "校准屏幕", alignReset: "重置校准",
+    zoom: "画面缩放", reset: "复位", apply: "一键上屏", applying: "正在上屏",
+    pending: "待检测", ultra: "原生极清", good: "高清", warning: "低于原生",
+    noSelection: "未选择作品", stageEmpty: "尚未选择作品", missingRaw: "原图已移动或删除",
+    all: "全部", searchPh: "搜索 5K+ 关键词，如 aurora / tokyo…", searchBtn: "搜索",
+    loading: "正在为你精选高分辨率壁纸…", loadMore: "加载更多作品", loadingMore: "正在加载更多…", allLoaded: "已加载全部结果",
+    importBtn: "导入图片", dblHint: "双击直接上屏", quickApply: "直接上屏", favAdd: "收藏当前构图", favDel: "取消收藏", dismiss: "不再推荐",
+    refreshTip: "换一批精选", undoTip: "撤销上次壁纸", settingsTip: "设置",
+    settingsTitle: "设置", secDesktop: "桌面", secWeights: "精选偏好", secNet: "网络", secStore: "存储",
+    optOrient: "画面方向", orientOpts: {auto:"自动适配屏幕", landscape:"仅横屏", portrait:"仅竖屏", all:"不限方向"},
+    optRotate: "每日自动轮换", optSource: "轮换来源", optStartup: "登录 Windows 时启动",
+    optProxy: "自定义代理（留空自动跟随系统）", proxyPh: "留空即可，或填 http://127.0.0.1:7890",
+    proxySys: p => "已检测到系统代理：" + p + "（留空会自动使用）", proxyNone: "未检测到系统代理（留空为直连）",
+    optCache: "未使用的在线原图与缓存", cleanup: "清理缓存", saveSettings: "保存设置",
+    dropTitle: "导入本地壁纸", dropSub: "松开以加入图库",
+    empty: {daily:"暂无匹配当前画布的今日精选", discover:"暂未找到匹配的壁纸", favorites:"还没有收藏的构图", local:"本地图库为空"},
+    emptyAct: {favorites:"逛逛今日精选", discover:"重置筛选", other:"导入本地图片"},
+    alignReadout: (idx, sx, sy) => "屏幕 " + idx + " · X " + sx + "px · Y " + sy + "px（拖动或方向键微调）",
+    discoverPrefix: "探索 · ",
+    tFavOn: "已收藏当前构图", tFavOff: "已取消收藏", tDismiss: "已从精选中隐藏",
+    tApplying: t => "正在准备原图并上屏：" + t + "…", tApplied: (n, t) => "已应用到 " + n + " 台显示器：" + t,
+    tUndo: "已恢复上次壁纸", tAlignReset: "已重置屏幕位置校准", tSaved: "设置已保存",
+    tCleaned: "缓存已清理，收藏与本地原图已保留", tAppended: n => "已追加 " + n + " 张新作品", tNoMore: "暂时没有更多新作品",
+    langToggle: "EN",
+  },
+  en: {
+    categories: {nature:"Nature", pattern:"Minimal", anime:"Anime", space:"Space", city:"City", art:"Digital Art", people:"Portrait", general:"Featured", local:"Local"},
+    views: {daily:"Today's Picks", discover:"Discover", favorites:"Favorites", local:"Local"},
+    origins: {seed:"Curated", local:"Local Import", wallhaven:"Wallhaven", wikimedia:"Wikimedia", nasa:"NASA"},
+    studio: "Viewport Studio", connected: n => n + (n === 1 ? " Display Connected" : " Displays Connected"), detecting: "Detecting displays",
+    modePan: "Pan Image", modeAlign: "Calibrate", alignReset: "Reset",
+    zoom: "Zoom", reset: "Reset", apply: "Apply to Displays", applying: "Applying…",
+    pending: "Pending", ultra: "Native Sharp", good: "HD", warning: "Below Native",
+    noSelection: "No Wallpaper Selected", stageEmpty: "Select a wallpaper", missingRaw: "Source image missing",
+    all: "All", searchPh: "Search 5K+ keywords, e.g. aurora / tokyo…", searchBtn: "Search",
+    loading: "Curating high-resolution wallpapers…", loadMore: "Load More", loadingMore: "Loading…", allLoaded: "All Results Loaded",
+    importBtn: "Import Images", dblHint: "Double-click to apply", quickApply: "Apply now", favAdd: "Save to Favorites", favDel: "Remove Favorite", dismiss: "Hide from picks",
+    refreshTip: "Refresh picks", undoTip: "Undo last wallpaper", settingsTip: "Settings",
+    settingsTitle: "Settings", secDesktop: "Desktop", secWeights: "Curated Weights", secNet: "Network", secStore: "Storage",
+    optOrient: "Orientation Filter", orientOpts: {auto:"Auto-match Displays", landscape:"Landscape Only", portrait:"Portrait Only", all:"All Orientations"},
+    optRotate: "Daily Auto-Rotate", optSource: "Rotation Source", optStartup: "Launch at Windows Login",
+    optProxy: "Custom Proxy (empty = system proxy)", proxyPh: "Leave empty, or e.g. http://127.0.0.1:7890",
+    proxySys: p => "System proxy detected: " + p + " (used when empty)", proxyNone: "No system proxy detected (direct)",
+    optCache: "Unused cached originals & thumbnails", cleanup: "Clear Cache", saveSettings: "Save Settings",
+    dropTitle: "Import Local Wallpapers", dropSub: "Release to add to library",
+    empty: {daily:"No picks matching your display canvas", discover:"No matching wallpapers found", favorites:"No saved favorites yet", local:"Local library is empty"},
+    emptyAct: {favorites:"Browse Today's Picks", discover:"Reset Filters", other:"Import Local Images"},
+    alignReadout: (idx, sx, sy) => "Display " + idx + " · X " + sx + "px · Y " + sy + "px (drag or arrow keys)",
+    discoverPrefix: "Discover · ",
+    tFavOn: "Saved to Favorites", tFavOff: "Removed from Favorites", tDismiss: "Hidden from picks",
+    tApplying: t => "Preparing & applying: " + t + "…", tApplied: (n, t) => "Applied to " + n + " display(s): " + t,
+    tUndo: "Restored previous wallpaper", tAlignReset: "Display calibration reset", tSaved: "Settings saved",
+    tCleaned: "Cache cleared (favorites & local files kept)", tAppended: n => "Loaded " + n + " more wallpapers", tNoMore: "No more wallpapers right now",
+    langToggle: "中文",
+  }
+};
+const urlLang = new URLSearchParams(location.search).get("lang");
+let lang = (urlLang === "en" || urlLang === "zh") ? urlLang : (localStorage.getItem("prismspan.lang") || (navigator.language.toLowerCase().startsWith("zh") ? "zh" : "en"));
+const L = () => I18N[lang] || I18N.zh;
 const weightKeys = ["nature","pattern","anime","space","city","art"];
 const base = () => ({offset_x:0, offset_y:0, zoom:1});
 const clip = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -73,6 +135,72 @@ function recomputeTopologyFromOffsets() {
   $("canvas-size").textContent = topology.width + " × " + topology.height;
   updateAlignHint();
 }
+function applyLanguage() {
+  const t = L();
+  document.documentElement.lang = lang === "en" ? "en" : "zh-CN";
+  $("lang-btn").textContent = t.langToggle;
+  document.querySelectorAll(".tab").forEach(b => {
+    const ic = b.querySelector("i");
+    b.replaceChildren(ic, document.createTextNode(t.views[b.dataset.view] || b.dataset.view));
+  });
+  document.querySelector("main h1").textContent = t.studio;
+  $("mode-pan").textContent = t.modePan;
+  $("mode-align").textContent = t.modeAlign;
+  $("align-reset").textContent = t.alignReset;
+  const zSpan = document.querySelector(".adjust-title span");
+  if (zSpan) zSpan.replaceChildren(zSpan.querySelector("i"), document.createTextNode(t.zoom));
+  $("reset").replaceChildren($("reset").querySelector("i"), document.createTextNode(t.reset));
+  $("apply").lastElementChild.textContent = pendingApply ? t.applying : t.apply;
+  $("refresh").title = t.refreshTip; $("undo").title = t.undoTip; $("settings").title = t.settingsTip;
+  $("search-input").placeholder = t.searchPh;
+  $("search-form").querySelector("button").textContent = t.searchBtn;
+  $("gallery-loading").textContent = t.loading;
+  $("import-btn").replaceChildren($("import-btn").querySelector("i"), document.createTextNode(t.importBtn));
+  document.querySelectorAll("#cat-chips .chip").forEach(c => {
+    c.textContent = c.dataset.cat ? t.categories[c.dataset.cat] : t.all;
+  });
+  // Settings drawer labels
+  document.querySelector("#drawer .drawer-head h2").textContent = t.settingsTitle;
+  const legends = document.querySelectorAll("#drawer fieldset legend");
+  [t.secDesktop, t.secWeights, t.secNet, t.secStore].forEach((txt, idx) => { if (legends[idx]) legends[idx].textContent = txt; });
+  const setLabelText = (inputId, text) => {
+    const el = $(inputId);
+    if (!el) return;
+    const lbl = el.closest("label");
+    if (lbl && lbl.firstChild?.nodeType === 3) lbl.firstChild.textContent = text;
+  };
+  setLabelText("orientation", t.optOrient);
+  setLabelText("rotate", t.optRotate);
+  setLabelText("source", t.optSource);
+  setLabelText("startup", t.optStartup);
+  Array.from($("orientation").options).forEach(opt => { if (t.orientOpts[opt.value]) opt.textContent = t.orientOpts[opt.value]; });
+  Array.from($("source").options).forEach(opt => { if (t.views[opt.value]) opt.textContent = t.views[opt.value]; });
+  const proxyLbl = $("proxy")?.closest("label")?.querySelector("span");
+  if (proxyLbl) proxyLbl.textContent = t.optProxy;
+  if ($("proxy")) $("proxy").placeholder = t.proxyPh;
+  const cleanupRow = $("cleanup")?.parentElement;
+  if (cleanupRow && cleanupRow.firstChild?.nodeType === 3) cleanupRow.firstChild.textContent = t.optCache;
+  $("cleanup").replaceChildren($("cleanup").querySelector("i"), document.createTextNode(t.cleanup));
+  const saveBtn = document.querySelector("#settings-form button[type=submit]");
+  if (saveBtn) saveBtn.replaceChildren(saveBtn.querySelector("i"), document.createTextNode(t.saveSettings));
+  for (const key of weightKeys) {
+    const lbl = document.querySelector("label[for='weight-" + key + "']");
+    if (lbl && lbl.firstChild?.nodeType === 3) lbl.firstChild.textContent = t.categories[key];
+  }
+  const drop = $("drop");
+  if (drop) { drop.querySelector("strong").textContent = t.dropTitle; drop.querySelector("span").textContent = t.dropSub; }
+  if (topology) {
+    $("display-status").textContent = t.connected(topology.monitors.length);
+    updateAlignHint();
+  } else {
+    $("display-status").textContent = t.detecting;
+  }
+  $("gallery-title").textContent = view === "discover"
+    ? (activeQuery ? t.discoverPrefix + activeQuery : activeCat ? t.discoverPrefix + t.categories[activeCat] : t.views.discover)
+    : t.views[view];
+  showSelection();
+  if (items.length) renderGrid();
+}
 function updateAlignHint() {
   const hasOffset = Object.values(monitorOffsets).some(o => o && (o.dx || o.dy));
   $("align-reset").hidden = !alignMode && !hasOffset;
@@ -82,7 +210,7 @@ function updateAlignHint() {
   const m = topology.monitors[idx];
   const o = monitorOffsets[m.id] || {dx:0, dy:0};
   const sx = (o.dx >= 0 ? "+" : "") + o.dx, sy = (o.dy >= 0 ? "+" : "") + o.dy;
-  $("align-hint").textContent = "屏幕 " + String(idx + 1).padStart(2, "0") + " · X " + sx + "px · Y " + sy + "px（拖动或方向键微调）";
+  $("align-hint").textContent = L().alignReadout(String(idx + 1).padStart(2, "0"), sx, sy);
   Array.from($("stage").children).forEach((el, i) => el.classList.toggle("active-monitor", i === idx));
 }
 function setAlignMode(on) {
@@ -104,7 +232,7 @@ function setupTopology(top) {
   topology = top;
   monitorOffsets = {};
   for (const [k, v] of Object.entries(top.offsets || {})) monitorOffsets[k] = {dx: v.dx || 0, dy: v.dy || 0};
-  $("display-status").textContent = top.monitors.length + " 台显示器已连接";
+  $("display-status").textContent = L().connected(top.monitors.length);
   $("display-status").classList.add("online");
   $("canvas-size").textContent = top.width + " × " + top.height;
   $("stage").replaceChildren(...top.monitors.map((m, i) => {
@@ -140,7 +268,7 @@ function draw() {
   });
   const ratio = 1/scale, grade = ratio>=1 ? "ultra" : ratio>=.85 ? "good" : "warning";
   $("quality").className = "quality " + grade;
-  $("quality").textContent = selected ? ratio.toFixed(2) + "× · " + ({ultra:"原生极清",good:"高清",warning:"低于原生"})[grade] : "待检测";
+  $("quality").textContent = selected ? ratio.toFixed(2) + "× · " + ({ultra:L().ultra,good:L().good,warning:L().warning})[grade] : L().pending;
   $("quality").title = grade==="warning" ? "低于原生分辨率，可能发糊" : "源图像素 / 屏幕像素";
   $("zoom-value").value = crop.zoom.toFixed(2) + "×";
   $("zoom").value = crop.zoom; range($("zoom"));
@@ -151,16 +279,16 @@ function thumbSrc(item) {
   return item?.thumb_url || ("/api/thumbnail/" + item.id);
 }
 function showSelection() {
-  const i = selected, available = Boolean(i?.available);
-  $("title").textContent = i?.title || "未选择作品"; $("title").title = i?.title || "";
-  $("category").textContent = i ? categories[i.category] : "作品";
-  $("origin").textContent = i ? origins[i.origin] : "";
+  const t = L(), i = selected, available = Boolean(i?.available);
+  $("title").textContent = i?.title || t.noSelection; $("title").title = i?.title || "";
+  $("category").textContent = i ? (t.categories[i.category] || i.category) : "";
+  $("origin").textContent = i ? (t.origins[i.origin] || i.origin) : "";
   $("dimensions").textContent = i ? i.width + " × " + i.height + " px" : "";
   $("apply").disabled = !available || !topology || pendingApply;
   $("favorite").disabled = !i;
   $("reset").disabled = $("zoom").disabled = !available;
   toggled($("favorite"), Boolean(i?.favorite));
-  $("favorite").title = i?.favorite ? "取消收藏" : "收藏当前构图";
+  $("favorite").title = i?.favorite ? t.favDel : t.favAdd;
   $("favorite").setAttribute("aria-label", $("favorite").title);
   const thumbUrl = available ? thumbSrc(i) : "";
   const fullUrl = available ? (i.thumb_url || ("/api/image/" + i.id)) : "";
@@ -184,7 +312,7 @@ function showSelection() {
     img.hidden = !available;
   }
   $("stage-empty").hidden = available;
-  $("stage-empty").textContent = i ? "原图已移动或删除" : "尚未选择作品";
+  $("stage-empty").textContent = i ? t.missingRaw : t.stageEmpty;
   ambient(thumbUrl); redraw();
 }
 function select(item) {
@@ -278,19 +406,19 @@ function buildTile(i) {
   } else { art.classList.add("unavailable"); art.textContent = "原图缺失"; }
   const res = Math.max(i.width,i.height);
   const badge=res>=10000?Math.floor(res/1000)+"K":res>=7680?"8K":res>=6000?"6K":res>=4608?"5K":res>=3840?"4K":res+"px";
-  art.append(element("span","res", badge),element("span","card-tag",categories[i.category]||"精选"));
+  art.append(element("span","res", badge),element("span","card-tag",L().categories[i.category]||L().categories.general));
   if (current) { const tick = element("span","selected-tick"); tick.append(icon("check")); art.append(tick); }
   btn.append(art);
-  btn.title = i.available ? i.width + " × " + i.height + " · 双击直接上屏" : i.title;
+  btn.title = i.available ? i.width + " × " + i.height + " · " + L().dblHint : i.title;
   btn.onclick = () => select(i);
   btn.ondblclick = act(() => applyItem(i));
   tile.append(btn);
   const quick = element("div","quick");
-  if (i.available) quick.append(cardButton("直接上屏","monitor-up",()=>applyItem(i)));
-  const heart = cardButton(i.favorite?"取消收藏":"收藏","heart",()=>favorite(i));
+  if (i.available) quick.append(cardButton(L().quickApply,"monitor-up",()=>applyItem(i)));
+  const heart = cardButton(i.favorite?L().favDel:L().favAdd,"heart",()=>favorite(i));
   toggled(heart,i.favorite); quick.append(heart);
-  if (view==="daily") quick.append(cardButton("不再推荐","x",async()=>{
-    await api("dismiss",{id:i.id}); await loadView(view); toast("已从精选中隐藏");
+  if (view==="daily") quick.append(cardButton(L().dismiss,"x",async()=>{
+    await api("dismiss",{id:i.id}); await loadView(view); toast(L().tDismiss);
   }));
   tile.append(quick); return tile;
 }
@@ -363,8 +491,8 @@ function renderGrid() {
   appendMasonryItems(items);
   $("empty").hidden = items.length!==0;
   $("more-wrap").hidden = view !== "discover" || items.length === 0 || (Boolean(activeCat || activeQuery) && !searchHasMore);
-  $("empty").querySelector("h3").textContent = {daily:"暂无匹配当前画布的今日精选",discover:"暂未找到匹配的壁纸",favorites:"还没有收藏的构图",local:"本地图库为空"}[view];
-  $("empty-action").textContent = view==="favorites" ? "逛逛今日精选" : view==="discover" ? "重置筛选" : "导入本地图片";
+  $("empty").querySelector("h3").textContent = L().empty[view];
+  $("empty-action").textContent = L().emptyAct[view] || L().emptyAct.other;
 }
 async function runSearch(cat = activeCat, q = activeQuery) {
   activeCat = cat;
@@ -389,9 +517,9 @@ async function runSearch(cat = activeCat, q = activeQuery) {
     if (n !== ticket) return;
     items = data.items || [];
     searchHasMore = (activeCat || activeQuery) ? Boolean(data.has_more) : true;
-    $("gallery-title").textContent = activeQuery ? "探索 · " + activeQuery : activeCat ? "探索 · " + categories[activeCat] : "探索发现";
+    $("gallery-title").textContent = activeQuery ? L().discoverPrefix + activeQuery : activeCat ? L().discoverPrefix + L().categories[activeCat] : L().views.discover;
     renderGrid();
-    $("load-more").textContent = "加载更多作品";
+    $("load-more").textContent = L().loadMore;
     if (items.length) select(items[0]);
     if (data.notice) toast(data.notice);
     scheduleIdlePrefetch();
@@ -415,7 +543,7 @@ async function loadView(next, preferred=null, refresh=false) {
     if (n!==ticket) return;
     view=next; items=data.items; date=data.date || "";
     setActiveTab(view);
-    $("gallery-title").textContent=views[view]; $("gallery-date").textContent=view==="daily" ? date.replaceAll("-"," / ") : "";
+    $("gallery-title").textContent=L().views[view]; $("gallery-date").textContent=view==="daily" ? date.replaceAll("-"," / ") : "";
     $("import-btn").hidden=view!=="local";
     const found = items.find(i=>i.id===(preferred||oldId));
     if (found && found.id===oldId && !preferred) {
@@ -531,16 +659,21 @@ stage.onkeydown=e=>{
   redraw();saveCrop();
 };
 for(const key of weightKeys){
-  const label=element("label","weight-name",categories[key]), output=element("output"), input=element("input");
+  const label=element("label","weight-name",L().categories[key]), output=element("output"), input=element("input");
   input.type="range";input.min=0;input.max=100;input.step=1;input.id="weight-"+key;label.htmlFor=input.id;
   input.oninput=()=>{output.value=input.value+"%";range(input);};label.append(output);$("weights").append(label,input);
 }
+$("lang-btn").onclick=()=>{
+  lang = lang === "zh" ? "en" : "zh";
+  localStorage.setItem("prismspan.lang", lang);
+  applyLanguage();
+};
 $("settings").onclick=act(async()=>{
   const s=await api("settings");
   $("orientation").value=s.orientation || "auto";
   $("rotate").checked=s.rotate;$("startup").checked=s.startup;$("source").value=s.source;
   $("proxy").value=s.proxy || "";
-  $("proxy-status").textContent = s.system_proxy ? "已检测到系统代理：" + s.system_proxy + "（留空会自动使用）" : "未检测到系统代理（留空为直连）";
+  $("proxy-status").textContent = s.system_proxy ? L().proxySys(s.system_proxy) : L().proxyNone;
   for(const k of weightKeys){const el=$("weight-"+k);if(el){el.value=Math.round((s.weights[k]||0)*100);el.oninput();}}
   $("drawer").showModal();
 });
@@ -603,4 +736,5 @@ window.addEventListener("pointerdown", () => { idlePrefetches = 0; scheduleIdleP
 new IntersectionObserver(entries => {
   if (view === "discover" && entries.some(e => e.isIntersecting)) act(() => loadMore({silent: true}))();
 }, {rootMargin: "1200px"}).observe($("more-wrap"));
+applyLanguage();
 act(async()=>{const [t,s]=await Promise.all([api("topology"),api("settings")]);setupTopology(t);$("undo").disabled=!s.canUndo;await loadView("daily");})();

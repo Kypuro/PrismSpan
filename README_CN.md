@@ -15,7 +15,7 @@
 
 <br />
 
-<img src="gallery.png" alt="PrismSpan 液态玻璃画廊预览" width="92%" />
+<img src="gallery_cn.png" alt="PrismSpan 液态玻璃画廊预览" width="92%" />
 
 </div>
 
@@ -110,7 +110,7 @@ pytest -v
 ## Roadmap
 
 - [ ] 异物理尺寸屏幕的 PPI 缩放补偿（如 27 寸 2K 拼 24 寸 1080P / 笔记本副屏）
-- [ ] 界面多语言切换（简体中文 / English）
+- [x] 界面多语言切换（简体中文 / English）
 - [ ] 可选 Wallhaven API Key 支持（个人收藏同步与高级筛选）
 
 ---

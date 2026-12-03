@@ -50,3 +50,4 @@ dialog{position:fixed;inset:0 0 0 auto;margin:auto 12px auto auto;width:min(360p
 #drawer input.text-input::placeholder{color:rgba(236,242,250,.38)}
 #drawer input.text-input:focus{border-color:rgba(172,232,217,.5);background:rgba(255,255,255,.09)}
 #stage .monitor img{object-fit:cover}
+.lang-btn{font:600 12px/1 Consolas,monospace;padding:6px 9px;border:1px solid rgba(255,255,255,.14);border-radius:999px;background:rgba(255,255,255,.05);margin-right:4px}
