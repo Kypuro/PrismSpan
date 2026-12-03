@@ -595,8 +595,9 @@ class Library:
                 rem = rem.replace(zh, " ").strip()
         return " ".join([*parts, rem]).strip() if parts else kw
 
-    def search(self, keyword, floor, category=""):
+    def search(self, keyword, floor, category="", page=1):
         keyword = str(keyword or "").strip()[:80]
+        page = max(1, min(50, int(page or 1)))
         if not keyword and category not in WEIGHTS:
             return self.daily(floor, False)
         en_q = self._translate_query(keyword) if keyword else self.selection.choice(QUERIES[category])
@@ -605,14 +606,18 @@ class Library:
         min_h = min(floor[1], 2160) if keyword else floor[1]
         found = []
         notes = []
+        last_page = 1
 
         def search_wallhaven(atleast_w, atleast_h):
+            nonlocal last_page
             query = urlencode({"q": en_q, "categories": cats_flag, "purity": "100",
                                "sorting": "favorites" if keyword else "random",
-                               "seed": uuid4().hex[:6], "atleast": f"{atleast_w}x{atleast_h}"})
+                               "page": str(page), "atleast": f"{atleast_w}x{atleast_h}"})
             ids = []
             try:
                 result = json.loads(self.request("https://wallhaven.cc/api/v1/search?" + query, 2_000_000))
+                if isinstance(result, dict) and isinstance(result.get("meta"), dict):
+                    last_page = max(last_page, int(result["meta"].get("last_page") or 1))
                 rows = result.get("data", []) if isinstance(result, dict) else []
                 for row in rows[:24]:
                     if not isinstance(row, dict):
@@ -643,7 +648,7 @@ class Library:
                 return []
             params = urlencode({
                 "action": "query", "generator": "search", "gsrnamespace": "6",
-                "gsrsearch": en_q, "gsrlimit": "15",
+                "gsrsearch": en_q, "gsrlimit": "15", "gsroffset": str((page - 1) * 15),
                 "prop": "imageinfo", "iiprop": "url|size|mime", "iiurlwidth": "1280", "format": "json",
             })
             ids = []
@@ -652,15 +657,15 @@ class Library:
                 if not isinstance(result, dict):
                     return []
                 pages = list((result.get("query") or {}).get("pages", {}).values())
-                for page in pages:
-                    ii = (page.get("imageinfo") or [{}])[0]
+                for page_obj in pages:
+                    ii = (page_obj.get("imageinfo") or [{}])[0]
                     w, h, mime, url = int(ii.get("width") or 0), int(ii.get("height") or 0), ii.get("mime", ""), ii.get("url", "")
                     thumb = ii.get("thumburl") or url
-                    rid = "wm:" + str(page.get("pageid", ""))
+                    rid = "wm:" + str(page_obj.get("pageid", ""))
                     if (mime not in ("image/jpeg", "image/png") or not url.startswith("https://upload.wikimedia.org/")
                             or w < min_w or h < min_h or w * h > 64_000_000 or not (1.15 <= w / max(1, h) <= 2.4)):
                         continue
-                    raw_title = Path(str(page.get("title", "")).replace("File:", "")).stem.replace("_", " ")[:32]
+                    raw_title = Path(str(page_obj.get("title", "")).replace("File:", "")).stem.replace("_", " ")[:32]
                     cat = category if category in WEIGHTS else "nature"
                     item = self.register_remote(rid, f"{keyword or LABELS[cat]} · {raw_title}", w, h, cat, "wikimedia", url, thumb)
                     ids.append(item["id"])
@@ -674,19 +679,18 @@ class Library:
             found.extend(f_wh.result())
             found.extend(f_wm.result())
 
-        if keyword and len(found) < 8 and (min_w < floor[0] or min_h < floor[1]):
+        if keyword and len(found) < 12 and (min_w < floor[0] or min_h < floor[1]):
             found.extend(search_wallhaven(min_w, min_h))
 
         s = self.store.read()
         items_map = s["items"]
-        if not found:
+        if not found and page == 1:
             kw_low = keyword.lower()
             found = [k for k, it in items_map.items()
                      if k not in s["dismissed"] and item_available(it)
                      and it["width"] >= min_w and it["height"] >= min_h
                      and (not category or it["category"] == category)
                      and (not kw_low or kw_low in it["title"].lower() or kw_low in it["category"].lower())]
-        # Fast non-blocking visual dedupe using already-known dHashes (zero thumbnail wait!)
         seen_ids, seen_hashes, unique = set(), [], []
         for k in found:
             if k in seen_ids or k not in items_map or k in s["dismissed"]:
@@ -698,10 +702,11 @@ class Library:
             if dh and int(dh, 16) not in (0, 0xFFFFFFFFFFFFFFFF):
                 seen_hashes.append(int(dh, 16))
             unique.append(k)
-            if len(unique) >= 24:
+            if len(unique) >= 30:
                 break
         note = (" · ".join(notes) + "，已展示可用结果") if (notes and not unique) else ""
-        return {"items": [public(items_map[k], s) for k in unique], "notice": note, "date": date.today().isoformat()}
+        return {"items": [public(items_map[k], s) for k in unique], "notice": note,
+                "date": date.today().isoformat(), "page": page, "has_more": page < last_page or len(unique) >= 12}
 
     def clear_cache(self):
         with self.batch_lock, self.img_lock:

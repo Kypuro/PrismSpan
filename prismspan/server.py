@@ -60,9 +60,9 @@ class App:
         top = self.topology()
         return self.library.more((top["width"], top["height"]))
 
-    def search(self, keyword="", category=""):
+    def search(self, keyword="", category="", page=1):
         top = self.topology()
-        return self.library.search(keyword, (top["width"], top["height"]), category)
+        return self.library.search(keyword, (top["width"], top["height"]), category, page)
 
     def settings(self):
         s = self.store.read()
@@ -115,7 +115,7 @@ class App:
         if action == "more":
             return self.more()
         if action == "search":
-            return self.search(body.get("q", ""), body.get("category", ""))
+            return self.search(body.get("q", ""), body.get("category", ""), body.get("page", 1))
         if action == "settings":
             return self.update_settings(body)
         if action == "favorite":

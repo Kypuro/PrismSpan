@@ -12,6 +12,7 @@ let alignMode = false, activeMonitor = 1, monitorOffsets = {};
 let layoutMode = localStorage.getItem("prismspan.layout") === "masonry" ? "masonry" : "grid", busyMore = false;
 let masonryCols = [], masonryHeights = [], masonryColCount = 0;
 let idleTimer = null, idlePrefetches = 0, lastMoreAt = 0, activeCat = "", activeQuery = "";
+let searchPage = 1, searchHasMore = true;
 
 function element(tag, cls, value) {
   const el = document.createElement(tag);
@@ -293,14 +294,19 @@ function buildTile(i) {
 }
 async function loadMore(opts = {}) {
   const silent = Boolean(opts.silent);
-  if (busyMore || busyRefresh || view !== "daily" || activeCat || activeQuery || items.length >= 120) return false;
-  if (silent && Date.now() - lastMoreAt < 2200) return false;
+  const inSearch = Boolean(activeCat || activeQuery);
+  if (busyMore || busyRefresh || view !== "daily" || items.length >= 160) return false;
+  if (inSearch && !searchHasMore) return false;
+  if (silent && Date.now() - lastMoreAt < 2000) return false;
   busyMore = true;
   lastMoreAt = Date.now();
   $("load-more").disabled = true;
   $("load-more").textContent = "正在加载更多…";
   try {
-    const data = await api("more", {});
+    const data = inSearch
+      ? await api("search", {q: activeQuery, category: activeCat, page: ++searchPage})
+      : await api("more", {});
+    if (inSearch) searchHasMore = Boolean(data.has_more);
     const existing = new Set(items.map(i => i.id));
     const fresh = (data.items || []).filter(i => !existing.has(i.id));
     if (fresh.length) {
@@ -313,20 +319,20 @@ async function loadMore(opts = {}) {
         for (const item of fresh) frag.append(buildTile(item));
         $("gallery").append(frag);
       }
-      // Pre-warm thumbnail cache so scrolling down paints instantly
       for (const item of fresh) {
         if (item.available) { const pre = new Image(); pre.src = "/api/thumbnail/" + item.id; }
       }
       if (!silent) toast("已追加 " + fresh.length + " 张新精选");
       return true;
-    } else if (!silent) {
-      toast(data.notice || "暂时没有更多新作品");
+    } else {
+      if (inSearch) searchHasMore = false;
+      if (!silent) toast(data.notice || "暂时没有更多新作品");
     }
     return false;
   } finally {
     busyMore = false;
     $("load-more").disabled = false;
-    $("load-more").textContent = items.length >= 120 ? "已加载本轮全部精选" : "加载更多精选";
+    $("load-more").textContent = (items.length >= 160 || (inSearch && !searchHasMore)) ? "已加载全部结果" : "加载更多精选";
   }
 }
 function remainingScrollPx() {
@@ -370,6 +376,9 @@ function renderGrid() {
 async function runSearch(cat = activeCat, q = activeQuery) {
   activeCat = cat;
   activeQuery = (q || "").trim();
+  searchPage = 1;
+  searchHasMore = true;
+  idlePrefetches = 0;
   document.querySelectorAll("#cat-chips .chip").forEach(c => c.classList.toggle("active", c.dataset.cat === activeCat));
   $("search-input").value = activeQuery;
   if (!activeCat && !activeQuery) return loadView("daily");
@@ -377,15 +386,18 @@ async function runSearch(cat = activeCat, q = activeQuery) {
   $("gallery-loading").hidden = false;
   $("empty").hidden = true;
   try {
-    const data = await api("search", {q: activeQuery, category: activeCat});
+    const data = await api("search", {q: activeQuery, category: activeCat, page: 1});
     if (n !== ticket) return;
     view = "daily";
     items = data.items || [];
+    searchHasMore = Boolean(data.has_more);
     $("gallery-title").textContent = activeQuery ? "搜索 · " + activeQuery : categories[activeCat] || "今日精选";
     renderGrid();
-    $("more-wrap").hidden = true;
+    $("more-wrap").hidden = items.length === 0 || !searchHasMore;
+    $("load-more").textContent = "加载更多结果";
     if (items.length) select(items[0]);
     if (data.notice) toast(data.notice);
+    scheduleIdlePrefetch();
   } finally {
     if (n === ticket) $("gallery-loading").hidden = true;
   }
