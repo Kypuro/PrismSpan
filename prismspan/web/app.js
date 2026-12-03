@@ -248,7 +248,7 @@ function appendMasonryItems(list) {
     }
     const ratio = (item.width && item.height) ? clip(item.width / item.height, 0.72, 2.2) : 1.56;
     masonryCols[minIdx].append(buildTile(item));
-    masonryHeights[minIdx] += (1 / ratio) + 0.34;
+    masonryHeights[minIdx] += (1 / ratio) + 0.08;
   }
 }
 function setLayout(mode) {
@@ -277,9 +277,8 @@ function buildTile(i) {
   const badge=res>=10000?Math.floor(res/1000)+"K":res>=7680?"8K":res>=6000?"6K":res>=4608?"5K":res>=3840?"4K":res+"px";
   art.append(element("span","res", badge),element("span","card-tag",categories[i.category]||"精选"));
   if (current) { const tick = element("span","selected-tick"); tick.append(icon("check")); art.append(tick); }
-  const caption = element("div","caption"); caption.append(element("strong","",i.title),element("small","",i.width+" × "+i.height));
-  btn.append(art,caption);
-  btn.title = i.available ? i.title + " · 双击直接上屏" : i.title;
+  btn.append(art);
+  btn.title = i.available ? i.width + " × " + i.height + " · 双击直接上屏" : i.title;
   btn.onclick = () => select(i);
   btn.ondblclick = act(() => applyItem(i));
   tile.append(btn);
