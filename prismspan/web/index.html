@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PrismSpan</title><link rel="icon" href="/prism.svg"><link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" type="module"></script>
+</head>
+<body>
+  <div id="ambient" aria-hidden="true"><i></i><i></i></div>
+  <div class="shell">
+    <header>
+      <div class="brand"><img src="/prism.svg" alt=""><span>PrismSpan</span></div>
+      <nav aria-label="图库"><span class="indicator"></span>
+        <button class="tab active" data-view="daily" aria-current="page"><i data-icon="aperture"></i>今日精选</button>
+        <button class="tab" data-view="favorites"><i data-icon="heart"></i>我的收藏</button>
+        <button class="tab" data-view="local"><i data-icon="folder-open"></i>导入本地</button>
+      </nav>
+      <div class="tools"><button id="refresh" class="icon-btn" title="换一批精选"><i data-icon="refresh-cw"></i></button>
+        <button id="undo" class="icon-btn" title="撤销上次壁纸" disabled><i data-icon="undo-2"></i></button>
+        <span class="separator"></span><button id="settings" class="icon-btn" title="设置"><i data-icon="settings-2"></i></button></div>
+    </header>
+    <main>
+      <div class="section-line"><h1>构图工作台</h1><span id="display-status" class="status">正在检测显示器</span></div>
+      <section class="workspace" aria-label="壁纸构图">
+        <div class="stage-pane" id="stage-pane">
+          <div class="stage-bar">
+            <div class="mode-pill" role="group" aria-label="工作台操作模式">
+              <button type="button" class="mode-btn active" id="mode-pan">移动画面</button>
+              <button type="button" class="mode-btn" id="mode-align">校准屏幕</button>
+            </div>
+            <button type="button" class="text-btn align-reset" id="align-reset" hidden>重置校准</button>
+            <span id="align-hint" class="align-hint" hidden>拖动任意屏幕框对齐高度与黑边 · 方向键微调</span>
+          </div>
+          <span id="canvas-size"></span>
+          <div id="fit"><div id="stage" aria-label="显示器构图预览"></div></div>
+          <span class="stage-corner c1"></span><span class="stage-corner c2"></span>
+          <span id="stage-empty" hidden>尚未选择作品</span>
+        </div>
+        <aside class="inspector">
+          <div class="selection"><div class="item-meta"><span id="category">作品</span><span id="origin"></span></div>
+            <h2 id="title">正在载入</h2><p id="dimensions" class="digits"></p></div>
+          <div class="adjust">
+            <div class="adjust-title"><span><i data-icon="scaling"></i>画面缩放</span><output id="zoom-value">1.00×</output></div>
+            <input id="zoom" type="range" min="1" max="2.5" step=".01" value="1" aria-label="画面缩放">
+            <div class="adjust-foot"><span id="quality" class="quality">待检测</span><button class="text-btn" id="reset"><i data-icon="rotate-ccw"></i>复位</button></div>
+          </div>
+          <div class="apply-row"><button id="apply" class="primary" disabled><i data-icon="monitor-up"></i><span>一键上屏</span></button>
+            <button id="favorite" class="fav-btn" title="收藏当前构图" disabled><i data-icon="heart"></i></button></div>
+        </aside>
+      </section>
+      <section class="collection">
+        <div class="section-line"><div class="gallery-heading"><h2 id="gallery-title">今日精选</h2><span class="count" id="count">0</span></div>
+          <div class="collection-actions"><span id="gallery-date" class="digits"></span>
+            <div class="mode-pill layout-pill" role="group" aria-label="图库布局">
+              <button type="button" class="mode-btn active" id="layout-grid">网格</button>
+              <button type="button" class="mode-btn" id="layout-masonry">瀑布流</button>
+            </div>
+            <button class="secondary" id="import-btn" hidden><i data-icon="plus"></i>导入图片</button></div>
+        </div>
+        <div id="discover-bar" class="discover-bar">
+          <div class="chip-row" id="cat-chips" role="group" aria-label="分类筛选">
+            <button type="button" class="chip active" data-cat="">全部</button>
+            <button type="button" class="chip" data-cat="nature">自然风光</button>
+            <button type="button" class="chip" data-cat="pattern">极简抽象</button>
+            <button type="button" class="chip" data-cat="anime">动漫插画</button>
+            <button type="button" class="chip" data-cat="space">星海宇宙</button>
+            <button type="button" class="chip" data-cat="city">城市建筑</button>
+            <button type="button" class="chip" data-cat="art">数字艺术</button>
+          </div>
+          <form id="search-form" class="search-box">
+            <input id="search-input" type="search" placeholder="搜索 5K+ 关键词，如 aurora / tokyo…" aria-label="搜索壁纸">
+            <button type="submit" class="mode-btn active">搜索</button>
+          </form>
+        </div>
+        <div id="gallery-loading" class="gallery-loading" hidden>正在为你精选高分辨率壁纸…</div>
+        <div id="gallery" class="gallery" aria-label="作品列表"></div>
+        <div id="more-wrap" class="more-wrap" hidden><button type="button" id="load-more" class="secondary">加载更多精选</button></div>
+        <div id="empty" hidden><i data-icon="images"></i><h3></h3><button id="empty-action" class="secondary"></button></div>
+      </section>
+    </main>
+  </div>
+  <dialog id="drawer"><form id="settings-form">
+    <div class="drawer-head"><h2>设置</h2><button type="button" id="drawer-close" class="icon-btn" title="关闭设置"><i data-icon="x"></i></button></div>
+    <fieldset><legend>桌面</legend>
+      <label class="setting">每日自动轮换<input id="rotate" type="checkbox" role="switch"></label>
+      <label class="setting">轮换来源<select id="source"><option value="daily">今日精选</option><option value="favorites">我的收藏</option></select></label>
+      <label class="setting">登录 Windows 时启动<input id="startup" type="checkbox" role="switch"></label></fieldset>
+    <fieldset id="weights"><legend>精选偏好</legend></fieldset>
+    <fieldset><legend>网络</legend>
+      <label class="setting setting-col">自定义代理（留空自动跟随系统）<input id="proxy" type="text" placeholder="http://127.0.0.1:7890" autocomplete="off"></label>
+    </fieldset>
+    <fieldset><legend>存储</legend><div class="setting">未使用的在线原图与缓存<button type="button" class="secondary" id="cleanup"><i data-icon="trash-2"></i>清理缓存</button></div></fieldset>
+    <button class="primary" type="submit"><i data-icon="check"></i>保存设置</button>
+  </form></dialog>
+  <div id="drop" hidden><div><i data-icon="upload"></i><strong>导入本地壁纸</strong><span>松开以加入图库</span></div></div>
+  <input type="file" accept="image/jpeg,image/png,image/webp,image/bmp" multiple id="files" hidden>
+  <div id="toast" role="status" aria-live="polite"></div>
+</body></html>

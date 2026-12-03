@@ -1,0 +1,4 @@
+Pillow>=12
+pystray>=0.19.5
+pytest>=9
+# Optional native host: pip install pywebview (otherwise uses Microsoft Edge --app).

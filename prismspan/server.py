@@ -1,0 +1,253 @@
+import json
+import logging
+import mimetypes
+import random
+import shutil
+import sys
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+from PIL import Image, UnidentifiedImageError
+
+from .processor import Processor
+from .sources import Library, MAX_BYTES, public
+from .store import Store, WEIGHTS
+from .topology import Desktop, apply_monitor_offsets, bounds, clamp, clean_offsets
+
+
+WEB = (Path(sys._MEIPASS) / "prismspan" / "web") if getattr(sys, "frozen", False) else Path(__file__).with_name("web")
+
+
+def windows_startup(enabled):
+    import winreg
+    if getattr(sys, "frozen", False):
+        cmd = f'"{sys.executable}" --tray'
+    else:
+        launcher = WEB.parents[1] / "launch_prismspan.vbs"
+        cmd = f'wscript.exe "{launcher}" --tray'
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run") as key:
+        if enabled:
+            winreg.SetValueEx(key, "PrismSpan", 0, winreg.REG_SZ, cmd)
+        else:
+            try:
+                winreg.DeleteValue(key, "PrismSpan")
+            except FileNotFoundError:
+                pass
+
+
+class App:
+    def __init__(self, root, seed_dir=None, desktop=Desktop):
+        self.store, self.desktop = Store(root), desktop
+        self.library = Library(self.store, seed_dir)
+        self.processor = Processor(self.store, desktop)
+
+    def topology(self):
+        with self.desktop() as desktop:
+            raw_monitors = desktop.monitors()
+        offsets = clean_offsets(self.store.read()["settings"].get("offsets"))
+        monitors = apply_monitor_offsets(raw_monitors, offsets)
+        l, t, r, b = bounds(monitors)
+        return {"monitors": [vars(m) for m in monitors], "raw_monitors": [vars(m) for m in raw_monitors],
+                "offsets": offsets, "left": l, "top": t, "width": r-l, "height": b-t}
+
+    def daily(self, refresh=False):
+        top = self.topology()
+        return self.library.daily((top["width"], top["height"]), refresh)
+
+    def more(self):
+        top = self.topology()
+        return self.library.more((top["width"], top["height"]))
+
+    def search(self, keyword="", category=""):
+        top = self.topology()
+        return self.library.search(keyword, (top["width"], top["height"]), category)
+
+    def settings(self):
+        s = self.store.read()
+        return {**s["settings"], "weights": s["weights"], "canUndo": bool(s["history"])}
+
+    def update_settings(self, body):
+        with self.store.edit() as s:
+            for k in ("rotate", "startup"):
+                if k in body:
+                    if type(body[k]) is not bool:
+                        raise ValueError("Invalid switch")
+                    s["settings"][k] = body[k]
+            if "source" in body:
+                if body["source"] not in ("daily", "favorites"):
+                    raise ValueError("Invalid rotation source")
+                s["settings"]["source"] = body["source"]
+            if "weights" in body:
+                if not isinstance(body["weights"], dict) or not any(clamp(v, 0, 1) for v in body["weights"].values()):
+                    raise ValueError("请至少保留一个偏好类别")
+                values = {k: clamp(body["weights"].get(k, s["weights"].get(k, v)), 0, 1) for k, v in WEIGHTS.items()}
+                s["weights"] = values
+            if "proxy" in body:
+                if not isinstance(body["proxy"], str):
+                    raise ValueError("Invalid proxy value")
+                proxy = body["proxy"].strip()
+                if proxy and not proxy.startswith(("http://", "https://")):
+                    raise ValueError("代理地址需以 http:// 或 https:// 开头")
+                s["settings"]["proxy"] = proxy
+            if "startup" in body:
+                windows_startup(body["startup"])
+        return self.settings()
+
+    def rotate(self, source="daily"):
+        pool = self.library.listing("favorites") if source == "favorites" else self.daily()["items"]
+        options = [i for i in pool if i["available"]]
+        if not options:
+            raise ValueError("图库中没有可用壁纸")
+        last = self.store.read()["settings"].get("last_item")
+        item = random.choice([i for i in options if i["id"] != last] or options)
+        self.apply(item["id"], item["crop"] or {})
+        return item["title"]
+
+    def apply(self, key, crop, expected=None):
+        path = self.library.materialize(key)
+        return self.processor.apply_wallpaper(str(path), crop, expected, key)
+
+    def command(self, action, body):
+        if action == "refresh":
+            return self.daily(True)
+        if action == "more":
+            return self.more()
+        if action == "search":
+            return self.search(body.get("q", ""), body.get("category", ""))
+        if action == "settings":
+            return self.update_settings(body)
+        if action == "favorite":
+            if type(body["enabled"]) is not bool:
+                raise ValueError("Invalid favorite state")
+            self.store.favorite(body["id"], body["enabled"], body.get("crop", {}))
+        elif action == "crop":
+            self.store.save_crop(body["id"], body["crop"])
+        elif action == "dismiss":
+            self.store.dismiss(body["id"])
+        elif action == "apply":
+            return self.apply(body["id"], body.get("crop", {}), body.get("monitors"))
+        elif action == "undo":
+            self.processor.undo()
+        elif action == "calibration":
+            cleaned = clean_offsets(body.get("offsets", {}))
+            with self.store.edit() as s:
+                s["settings"]["offsets"] = cleaned
+            return self.topology()
+        elif action == "cleanup":
+            self.library.clear_cache()
+            self.processor.clear_unused_slices()
+        else:
+            raise KeyError(action)
+        return {"ok": True}
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "PrismSpan/1"
+
+    def log_message(self, *_):
+        pass
+
+    def headers_for(self, code, mime, size):
+        self.send_response(code)
+        self.send_header("Content-Type", mime)
+        self.send_header("Content-Length", str(size))
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        self.send_header("Cache-Control", "private, max-age=86400" if mime.startswith("image/") else "no-store")
+        self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'")
+        self.end_headers()
+
+    def reply(self, result, code=200):
+        data = json.dumps(result, ensure_ascii=False).encode()
+        self.headers_for(code, "application/json; charset=utf-8", len(data))
+        self.wfile.write(data)
+
+    def file(self, path):
+        with path.open("rb") as f:
+            import os
+            size = os.fstat(f.fileno()).st_size
+            mime = {".js": "text/javascript", ".css": "text/css"}.get(path.suffix) or mimetypes.guess_type(path.name)[0]
+            self.headers_for(200, mime or "application/octet-stream", size)
+            shutil.copyfileobj(f, self.wfile)
+
+    def handle_request(self, post):
+        app = self.server.app
+        host = f"127.0.0.1:{self.server.server_port}"
+        if (self.headers.get("Host") != host or self.headers.get("Sec-Fetch-Site") == "cross-site"
+                or self.headers.get("Origin", "http://" + host) != "http://" + host
+                or post and self.headers.get("X-PrismSpan") != "1"):
+            if post:
+                try:
+                    pending = int(self.headers.get("Content-Length", "0"))
+                    if 0 < pending <= 16384:
+                        self.rfile.read(pending)
+                except (ValueError, OSError):
+                    pass
+            return self.reply({"error": "仅允许本机画廊访问"}, 403)
+        url = urlsplit(self.path)
+        path = url.path
+        try:
+            if post:
+                upload = path == "/api/import"
+                length = int(self.headers.get("Content-Length", "0"))
+                if length < 0 or length > (MAX_BYTES if upload else 16384):
+                    return self.reply({"error": "文件或请求过大"}, 413)
+                if not path.startswith("/api/"):
+                    raise KeyError(path)
+                raw = self.rfile.read(length)
+                if upload:
+                    name = parse_qs(url.query).get("name", ["本地壁纸"])[0]
+                    item = app.library.ingest(raw, Path(name).stem)
+                    return self.reply(public(item, app.store.read()))
+                body = json.loads(raw or b"{}")
+                if not isinstance(body, dict):
+                    raise ValueError("Invalid JSON object")
+                return self.reply(app.command(path[5:], body))
+            if path in ("/", "/index.html", "/styles.css", "/app.js", "/prism.svg"):
+                return self.file(WEB / (path[1:] or "index.html"))
+            if path.startswith("/icons/") and path.count("/") == 2 and path.endswith(".svg"):
+                return self.file(WEB / "icons" / Path(path).name)
+            if path in ("/api/topology", "/api/daily", "/api/settings"):
+                return self.reply(getattr(app, path[5:])())
+            if path in ("/api/favorites", "/api/local"):
+                return self.reply({"items": app.library.listing(path[5:])})
+            if path.startswith(("/api/thumbnail/", "/api/image/", "/api/original/")):
+                _, _, kind, key = path.split("/")
+                if kind == "original":
+                    return self.file(app.library.materialize(key))
+                return self.file(app.library.preview(key, kind == "thumbnail"))
+            raise KeyError(path)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            pass
+        except (KeyError, FileNotFoundError):
+            self.reply({"error": "作品或文件不存在，可能已被移动"}, 404)
+        except (ValueError, TypeError, UnidentifiedImageError, Image.DecompressionBombError) as exc:
+            self.reply({"error": str(exc) if not isinstance(exc, UnidentifiedImageError) else "无法识别此图片"}, 400)
+        except Exception:
+            logging.exception("Gallery request failed: %s", path)
+            self.reply({"error": "操作未完成，请检查显示器连接、原图或应用日志"}, 500)
+
+    def do_GET(self):
+        self.handle_request(False)
+
+    def do_POST(self):
+        self.handle_request(True)
+
+
+class GalleryHTTPServer(ThreadingHTTPServer):
+    # Wait for in-flight apply/undo transactions on shutdown.
+    daemon_threads = False
+
+    def get_request(self):
+        sock, address = super().get_request()
+        sock.settimeout(20)
+        return sock, address
+
+
+def start_server(app):
+    server = GalleryHTTPServer(("127.0.0.1", 0), Handler)
+    server.app = app
+    threading.Thread(target=server.serve_forever, daemon=True, name="gallery-http").start()
+    return server, f"http://127.0.0.1:{server.server_port}"
