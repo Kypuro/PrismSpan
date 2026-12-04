@@ -1,5 +1,7 @@
 """Prepare every slice before touching Windows; keep the previous desktop recoverable."""
+import logging
 import shutil
+import time
 from pathlib import Path
 from threading import Lock
 from uuid import uuid4
@@ -86,7 +88,13 @@ class Processor:
                             desktop.enable(True)
                         except OSError:
                             pass
-                    primary_slice = str((folder / "0.png").resolve())
+                    # Pick the Windows primary monitor (0, 0) or largest-area monitor as primary_slice.
+                    primary_idx = next(
+                        (i for i, rm in enumerate(raw_monitors) if rm.left == 0 and rm.top == 0),
+                        max(range(len(monitors)), key=lambda i: monitors[i].size[0] * monitors[i].size[1]),
+                    )
+                    slice_paths = [str((folder / f"{n}.png").resolve()) for n in range(len(monitors))]
+                    primary_slice = slice_paths[primary_idx]
                     pos_set = False
                     try:
                         desktop.set_position(4)  # DWPOS_FILL
@@ -94,10 +102,9 @@ class Processor:
                     except OSError:
                         if not is_real:
                             raise
-                    # Update global TranscodedWallpaper & broadcast WM_SETTINGCHANGE so apps like Atrium
-                    # and virtual/disconnected displays (e.g. UU Remote) always see the latest wallpaper,
-                    # and exit Windows Spotlight / Slideshow mode before per-monitor assignment.
-                    if is_real:
+                    # IMPORTANT: Never call set_wallpaper(None, ...) in multi-monitor mode — on Windows 10/11
+                    # Explorer's async global wallpaper task can overwrite subsequent per-monitor slices.
+                    if is_real and len(monitors) == 1:
                         try:
                             desktop.set_wallpaper(None, primary_slice)
                         except OSError:
@@ -105,18 +112,43 @@ class Processor:
                     applied_any = False
                     last_err = None
                     for n, m in enumerate(monitors):
-                        slice_path = str((folder / f"{n}.png").resolve())
                         try:
-                            desktop.set_wallpaper(m.id, slice_path)
+                            desktop.set_wallpaper(m.id, slice_paths[n])
                             applied_any = True
                         except OSError as exc:
                             if not is_real:
                                 raise
+                            logging.warning("set_wallpaper failed for %s: %s", m.id, exc)
                             last_err = exc
-                    if is_real and not applied_any:
-                        # Single-monitor / RDP / Spotlight fallback via Win32 SystemParametersInfoW
-                        set_system_wallpaper_fallback(primary_slice)
-                    elif is_real and last_err and len(monitors) == 1:
+                    if is_real and len(monitors) > 1 and applied_any:
+                        # Verify each active monitor kept its own slice; retry once if Explorer raced.
+                        mismatched = []
+                        for n, m in enumerate(monitors):
+                            try:
+                                cur = desktop.wallpaper(m.id)
+                                if cur and Path(cur).resolve() != Path(slice_paths[n]).resolve():
+                                    mismatched.append((m.id, slice_paths[n]))
+                            except OSError:
+                                pass
+                        if mismatched:
+                            time.sleep(0.15)
+                            for mid, sp in mismatched:
+                                try:
+                                    desktop.set_wallpaper(mid, sp)
+                                except OSError as exc:
+                                    logging.warning("Retry set_wallpaper failed for %s: %s", mid, exc)
+                        # Also refresh disconnected/virtual displays (e.g. UU Remote) individually.
+                        active_ids = {m.id for m in monitors}
+                        try:
+                            for mid in desktop.all_monitor_ids():
+                                if mid and mid not in active_ids:
+                                    try:
+                                        desktop.set_wallpaper(mid, primary_slice)
+                                    except OSError:
+                                        pass
+                        except OSError:
+                            pass
+                    if is_real and (not applied_any or (last_err and len(monitors) == 1)):
                         set_system_wallpaper_fallback(primary_slice)
                     if not pos_set:
                         try:

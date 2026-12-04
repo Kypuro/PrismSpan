@@ -70,6 +70,8 @@ def fetch(url, limit, proxy="", timeout=8, retries=1):
         try:
             cm = opener.open(req, timeout=timeout) if opener else urlopen(req, timeout=timeout)
             with cm as response:
+                cl = response.headers.get("Content-Length") if response.headers else None
+                expected_len = int(cl) if (cl and cl.isdigit()) else 0
                 chunks = []
                 total = 0
                 while True:
@@ -80,6 +82,8 @@ def fetch(url, limit, proxy="", timeout=8, retries=1):
                     total += len(chunk)
                     if total > limit:
                         raise ValueError("文件过大")
+                if expected_len and total < expected_len:
+                    raise OSError(f"Incomplete download ({total}/{expected_len} bytes)")
                 return b"".join(chunks)
         except OSError as exc:
             last_err = exc
@@ -268,8 +272,19 @@ class Library:
         url = item.get("remote_url", "")
         if not url:
             raise FileNotFoundError("原图已移动或删除")
-        data = self.request(url, MAX_BYTES, timeout=45, retries=2)
-        (w, h), ext = inspect_image(io.BytesIO(data), decode=True)
+        last_err = None
+        for attempt in range(2):
+            data = self.request(url, MAX_BYTES, timeout=45, retries=2)
+            try:
+                (w, h), ext = inspect_image(io.BytesIO(data), decode=True)
+                break
+            except OSError as exc:
+                last_err = exc
+                if attempt == 1:
+                    raise
+                time.sleep(0.3)
+        else:
+            raise last_err
         if w < floor[0] or h < floor[1]:
             raise ValueError("原图小于画布分辨率")
         path = self.raw / (key + ext)
