@@ -2,13 +2,20 @@
 import logging
 import shutil
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import Lock
 from uuid import uuid4
 
 from PIL import Image, ImageFilter, ImageOps
 
-from .topology import Desktop, apply_monitor_offsets, compute_viewport_crops, set_system_wallpaper_fallback
+from .topology import (
+    Desktop,
+    apply_monitor_offsets,
+    compute_viewport_crops,
+    normalize_physical_layout,
+    set_system_wallpaper_fallback,
+)
 
 
 def ensure_lossless_wallpaper_quality():
@@ -60,22 +67,45 @@ class Processor:
     def apply_wallpaper(self, path, crop=None, expected=None, item_id=None):
         with self.lock, self.desktop() as desktop:
             raw_monitors = desktop.monitors()
-            offsets = self.store.read()["settings"].get("offsets")
-            monitors = apply_monitor_offsets(raw_monitors, offsets)
-            if expected is not None and expected != [vars(m) for m in monitors] and expected != [vars(m) for m in raw_monitors]:
+            settings = self.store.read()["settings"]
+            offsets = settings.get("offsets")
+            ppi_align = settings.get("ppi_align", True)
+            base_monitors = normalize_physical_layout(raw_monitors)[0] if ppi_align else list(raw_monitors)
+            monitors = apply_monitor_offsets(base_monitors, offsets)
+            if expected is not None and expected not in (
+                [vars(m) for m in monitors],
+                [vars(m) for m in base_monitors],
+                [vars(m) for m in raw_monitors],
+            ):
                 raise ValueError("显示器布局已改变，请刷新工作台后再上屏")
+            native_sizes = {rm.id: rm.size for rm in raw_monitors}
             folder = self.slices / uuid4().hex
             folder.mkdir(parents=True)
             keep = False
             try:
                 with Image.open(path) as raw:
-                    img = ImageOps.exif_transpose(raw).convert("RGB")
-                    plan = compute_viewport_crops(*img.size, monitors, **(crop or {}))
-                    for n, m in enumerate(monitors):
-                        tile = img.resize(m.size, Image.Resampling.LANCZOS, box=plan["crops"][m.id])
-                        if plan["native_ratio"] >= 0.85:
+                    orient = raw.getexif().get(274, 1)
+                    img = ImageOps.exif_transpose(raw) if orient not in (None, 1) else raw
+                    if img.mode != "RGB":
+                        img = img.convert("RGB")
+                    else:
+                        img.load()
+                    plan = compute_viewport_crops(*img.size, monitors, **(crop or {}), native_sizes=native_sizes)
+                    sharpen = plan["native_ratio"] >= 0.85
+
+                    def render_tile(n, m):
+                        tile = img.resize(native_sizes[m.id], Image.Resampling.LANCZOS, box=plan["crops"][m.id])
+                        if sharpen:
                             tile = tile.filter(ImageFilter.UnsharpMask(radius=0.8, percent=40, threshold=2))
-                        tile.save(folder / f"{n}.png", compress_level=4)
+                        tile.save(folder / f"{n}.png", compress_level=1)
+
+                    if len(monitors) > 1:
+                        with ThreadPoolExecutor(max_workers=min(4, len(monitors))) as pool:
+                            futs = [pool.submit(render_tile, n, m) for n, m in enumerate(monitors)]
+                            for f in futs:
+                                f.result()
+                    else:
+                        render_tile(0, monitors[0])
                 before = snapshot(desktop, raw_monitors)
                 # Persist recovery information even if the process dies midway through COM calls.
                 old_history = self.store.read()["history"]

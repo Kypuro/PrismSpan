@@ -88,3 +88,22 @@ def test_apply_monitor_offsets_and_clamping():
     shifted = apply_monitor_offsets([m0, m1], {"right": {"dx": 30, "dy": -24}})
     assert shifted[0] == m0
     assert shifted[1] == Monitor("right", 2590, -562, 4030, 1998)
+
+
+def test_normalize_physical_layout_mixed_ppi():
+    from prismspan.topology import Monitor, compute_viewport_crops, normalize_physical_layout
+
+    # Kypuro setup: 24" 2560x1440 (122.5 PPI) left + 15.4" 1600x2560 portrait (196.0 PPI) right
+    sac = Monitor("sac", 0, 0, 2560, 1440)
+    boe = Monitor("boe", 2560, -252, 4160, 2308)
+    norm, _ = normalize_physical_layout([boe, sac], {"sac": 122.5, "boe": 196.0})
+    norm_by_id = {m.id: m for m in norm}
+    assert norm_by_id["sac"] == sac
+    assert norm_by_id["boe"].size == (1000, 1600)
+    assert norm_by_id["boe"].left == norm_by_id["sac"].right  # Zero-gap bezel seam
+    plan = compute_viewport_crops(6000, 4000, norm, native_sizes={"sac": sac.size, "boe": boe.size})
+    assert plan["native_ratio"] >= 1.0 and plan["sharpness"] == "ultra"
+
+    # Matched PPI monitors stay unchanged
+    same, _ = normalize_physical_layout([sac, boe], {"sac": 109.0, "boe": 109.0})
+    assert same == [sac, boe]

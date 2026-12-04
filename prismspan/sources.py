@@ -149,6 +149,9 @@ class Library:
         self.selection = random.Random()
         self.retry_at = 0
         self._cooldowns = {}
+        self._inflight = {}
+        self._inflight_lock = threading.Lock()
+        self._prefetch_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="prefetch")
         self.raw, self.previews = store.root / "raw", store.root / "previews"
         self.raw.mkdir(exist_ok=True)
         self.previews.mkdir(exist_ok=True)
@@ -265,7 +268,7 @@ class Library:
         except Exception:
             return ""
 
-    def materialize(self, key, floor=(1, 1)):
+    def _download_raw(self, key, floor=(1, 1)):
         item = self.store.read()["items"][key]
         if item.get("path") and Path(item["path"]).is_file():
             return Path(item["path"])
@@ -302,6 +305,44 @@ class Library:
                     s["items"][key]["width"] = w
                     s["items"][key]["height"] = h
         return path
+
+    def prefetch(self, key):
+        item = self.store.read()["items"].get(key)
+        if not item or (item.get("path") and Path(item["path"]).is_file()) or not item.get("remote_url"):
+            return False
+        with self._inflight_lock:
+            existing = self._inflight.get(key)
+            if existing and not existing.done():
+                return True
+            fut = self._prefetch_pool.submit(self._download_raw, key)
+            self._inflight[key] = fut
+            fut.add_done_callback(lambda f, k=key: self._clear_inflight(k, f))
+        return True
+
+    def _clear_inflight(self, key, fut):
+        with self._inflight_lock:
+            if self._inflight.get(key) is fut:
+                self._inflight.pop(key, None)
+
+    def materialize(self, key, floor=(1, 1)):
+        item = self.store.read()["items"][key]
+        if item.get("path") and Path(item["path"]).is_file():
+            return Path(item["path"])
+        with self._inflight_lock:
+            fut = self._inflight.get(key)
+        if fut is not None:
+            try:
+                path = fut.result()
+                if floor != (1, 1):
+                    cur = self.store.read()["items"].get(key, {})
+                    if cur.get("width", 0) < floor[0] or cur.get("height", 0) < floor[1]:
+                        raise ValueError("原图小于画布分辨率")
+                return path
+            except ValueError:
+                raise
+            except Exception:
+                pass
+        return self._download_raw(key, floor)
 
     def preview(self, key, small):
         item = self.store.read()["items"][key]

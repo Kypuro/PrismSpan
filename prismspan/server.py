@@ -15,7 +15,7 @@ from PIL import Image, UnidentifiedImageError
 from .processor import Processor
 from .sources import Library, MAX_BYTES, public
 from .store import Store, WEIGHTS
-from .topology import Desktop, apply_monitor_offsets, bounds, clamp, clean_offsets
+from .topology import Desktop, apply_monitor_offsets, bounds, clamp, clean_offsets, normalize_physical_layout
 
 
 WEB = (Path(sys._MEIPASS) / "prismspan" / "web") if getattr(sys, "frozen", False) else Path(__file__).with_name("web")
@@ -46,11 +46,15 @@ class App:
 
     def topology(self):
         with self.desktop() as desktop:
-            raw_monitors = desktop.monitors()
-        offsets = clean_offsets(self.store.read()["settings"].get("offsets"))
-        monitors = apply_monitor_offsets(raw_monitors, offsets)
+            native_monitors = desktop.monitors()
+        settings = self.store.read()["settings"]
+        offsets = clean_offsets(settings.get("offsets"))
+        ppi_align = settings.get("ppi_align", True)
+        base_monitors, ppi_map = normalize_physical_layout(native_monitors) if ppi_align else (list(native_monitors), {})
+        monitors = apply_monitor_offsets(base_monitors, offsets)
         l, t, r, b = bounds(monitors)
-        return {"monitors": [vars(m) for m in monitors], "raw_monitors": [vars(m) for m in raw_monitors],
+        return {"monitors": [vars(m) for m in monitors], "raw_monitors": [vars(m) for m in base_monitors],
+                "native_monitors": [vars(m) for m in native_monitors], "ppi": ppi_map, "ppi_align": ppi_align,
                 "offsets": offsets, "left": l, "top": t, "width": r-l, "height": b-t}
 
     def daily(self, refresh=False):
@@ -71,12 +75,13 @@ class App:
         proxies = getproxies()
         sys_proxy = proxies.get("https") or proxies.get("http") or proxies.get("all") or ""
         return {**s["settings"], "orientation": s["settings"].get("orientation", "auto"),
+                "ppi_align": s["settings"].get("ppi_align", True),
                 "proxy": s["settings"].get("proxy", ""), "system_proxy": sys_proxy,
                 "weights": s["weights"], "canUndo": bool(s["history"])}
 
     def update_settings(self, body):
         with self.store.edit() as s:
-            for k in ("rotate", "startup"):
+            for k in ("rotate", "startup", "ppi_align"):
                 if k in body:
                     if type(body[k]) is not bool:
                         raise ValueError("Invalid switch")
@@ -138,6 +143,8 @@ class App:
             self.store.dismiss(body["id"])
         elif action == "apply":
             return self.apply(body["id"], body.get("crop", {}), body.get("monitors"))
+        elif action == "prefetch":
+            return {"ok": True, "started": self.library.prefetch(body["id"])}
         elif action == "undo":
             self.processor.undo()
         elif action == "calibration":

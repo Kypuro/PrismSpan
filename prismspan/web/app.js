@@ -14,7 +14,7 @@ const I18N = {
     importBtn: "导入图片", dblHint: "双击直接上屏", quickApply: "直接上屏", favAdd: "收藏当前构图", favDel: "取消收藏", dismiss: "不再推荐",
     refreshTip: "换一批精选", undoTip: "撤销上次壁纸", settingsTip: "设置",
     settingsTitle: "设置", secDesktop: "桌面", secWeights: "精选偏好", secNet: "网络", secStore: "存储",
-    optOrient: "画面方向", orientOpts: {auto:"自动适配屏幕", landscape:"仅横屏", portrait:"仅竖屏", all:"不限方向"},
+    optOrient: "画面方向", optPpiAlign: "物理尺寸对齐 (PPI 补偿)", orientOpts: {auto:"自动适配屏幕", landscape:"仅横屏", portrait:"仅竖屏", all:"不限方向"},
     optRotate: "每日自动轮换", optSource: "轮换来源", optStartup: "登录 Windows 时启动",
     optProxy: "自定义代理（留空自动跟随系统）", proxyPh: "留空即可，或填 http://127.0.0.1:7890",
     proxySys: p => "已检测到系统代理：" + p + "（留空会自动使用）", proxyNone: "未检测到系统代理（留空为直连）",
@@ -44,7 +44,7 @@ const I18N = {
     importBtn: "Import Images", dblHint: "Double-click to apply", quickApply: "Apply now", favAdd: "Save to Favorites", favDel: "Remove Favorite", dismiss: "Hide from picks",
     refreshTip: "Refresh picks", undoTip: "Undo last wallpaper", settingsTip: "Settings",
     settingsTitle: "Settings", secDesktop: "Desktop", secWeights: "Curated Weights", secNet: "Network", secStore: "Storage",
-    optOrient: "Orientation Filter", orientOpts: {auto:"Auto-match Displays", landscape:"Landscape Only", portrait:"Portrait Only", all:"All Orientations"},
+    optOrient: "Orientation Filter", optPpiAlign: "Physical Size Match (PPI)", orientOpts: {auto:"Auto-match Displays", landscape:"Landscape Only", portrait:"Portrait Only", all:"All Orientations"},
     optRotate: "Daily Auto-Rotate", optSource: "Rotation Source", optStartup: "Launch at Windows Login",
     optProxy: "Custom Proxy (empty = system proxy)", proxyPh: "Leave empty, or e.g. http://127.0.0.1:7890",
     proxySys: p => "System proxy detected: " + p + " (used when empty)", proxyNone: "No system proxy detected (direct)",
@@ -73,7 +73,7 @@ let activeLayer = 0, previousImage = "", saveQueue = Promise.resolve();
 let alignMode = false, activeMonitor = 1, monitorOffsets = {};
 let busyMore = false, masonryCols = [], masonryHeights = [], masonryColCount = 0;
 let idleTimer = null, idlePrefetches = 0, lastMoreAt = 0, activeCat = "", activeQuery = "";
-let searchPage = 1, searchHasMore = true;
+let searchPage = 1, searchHasMore = true, prefetchTimer = null;
 
 function element(tag, cls, value) {
   const el = document.createElement(tag);
@@ -170,6 +170,7 @@ function applyLanguage() {
     if (lbl && lbl.firstChild?.nodeType === 3) lbl.firstChild.textContent = text;
   };
   setLabelText("orientation", t.optOrient);
+  setLabelText("ppi-align", t.optPpiAlign);
   setLabelText("rotate", t.optRotate);
   setLabelText("source", t.optSource);
   setLabelText("startup", t.optStartup);
@@ -240,7 +241,9 @@ function setupTopology(top) {
     el.dataset.index = String(i);
     img.alt = ""; img.draggable = false;
     el.append(img, element("b", "", String(i + 1).padStart(2, "0")));
-    el.title = "显示器 " + (i+1) + " · " + (m.right-m.left) + " × " + (m.bottom-m.top);
+    const nm = (top.native_monitors && top.native_monitors[i]) || m;
+    const ppi = top.ppi && top.ppi[m.id] ? " · " + top.ppi[m.id] + " PPI" : "";
+    el.title = "显示器 " + (i+1) + " · " + (nm.right-nm.left) + " × " + (nm.bottom-nm.top) + ppi;
     return el;
   }));
   $("stage").tabIndex = 0;
@@ -266,7 +269,15 @@ function draw() {
     Object.assign(rect.style,{left:l*d+"px",top:top*d+"px",width:(m.right-m.left)*d+"px",height:(m.bottom-m.top)*d+"px"});
     Object.assign(img.style,{width:w*d+"px",height:h*d+"px",left:(x-l)*d+"px",top:(y-top)*d+"px"});
   });
-  const ratio = 1/scale, grade = ratio>=1 ? "ultra" : ratio>=.85 ? "good" : "warning";
+  let ratio = 1/scale;
+  if (selected && t.native_monitors && t.native_monitors.length === t.monitors.length) {
+    ratio = Math.min(...t.monitors.map((m, i) => {
+      const nm = t.native_monitors[i];
+      const cw = (m.right - m.left) / scale, ch = (m.bottom - m.top) / scale;
+      return Math.min(cw / Math.max(1, nm.right - nm.left), ch / Math.max(1, nm.bottom - nm.top));
+    }));
+  }
+  const grade = ratio>=1 ? "ultra" : ratio>=.85 ? "good" : "warning";
   $("quality").className = "quality " + grade;
   $("quality").textContent = selected ? ratio.toFixed(2) + "× · " + ({ultra:L().ultra,good:L().good,warning:L().warning})[grade] : L().pending;
   $("quality").title = grade==="warning" ? "低于原生分辨率，可能发糊" : "源图像素 / 屏幕像素";
@@ -320,6 +331,11 @@ function select(item) {
   const prevId = selected?.id;
   selected = item; crop = {...base(), ...item?.crop};
   showSelection();
+  clearTimeout(prefetchTimer);
+  if (item?.available && item.origin !== "local" && item.origin !== "seed") {
+    const pid = item.id;
+    prefetchTimer = setTimeout(() => { api("prefetch", {id: pid}).catch(() => {}); }, 250);
+  }
   const tiles = $("gallery").querySelectorAll(".tile");
   if (tiles.length === items.length) {
     for (const tile of tiles) {
@@ -671,6 +687,7 @@ $("lang-btn").onclick=()=>{
 $("settings").onclick=act(async()=>{
   const s=await api("settings");
   $("orientation").value=s.orientation || "auto";
+  $("ppi-align").checked = s.ppi_align !== false;
   $("rotate").checked=s.rotate;$("startup").checked=s.startup;$("source").value=s.source;
   $("proxy").value=s.proxy || "";
   $("proxy-status").textContent = s.system_proxy ? L().proxySys(s.system_proxy) : L().proxyNone;
@@ -682,8 +699,9 @@ $("drawer").onclick=e=>{if(e.target===$("drawer")){const b=$("drawer").getBoundi
 $("settings-form").onsubmit=e=>{
   e.preventDefault(); act(async()=>{
     const weights={};for(const k of weightKeys)weights[k]=Number($("weight-"+k).value)/100;
-    await api("settings",{orientation:$("orientation").value,rotate:$("rotate").checked,source:$("source").value,startup:$("startup").checked,proxy:$("proxy").value.trim(),weights});
-    $("drawer").close();toast("设置已保存");
+    await api("settings",{orientation:$("orientation").value,ppi_align:$("ppi-align").checked,rotate:$("rotate").checked,source:$("source").value,startup:$("startup").checked,proxy:$("proxy").value.trim(),weights});
+    setupTopology(await api("topology"));
+    $("drawer").close();toast(L().tSaved);
     if (view === "daily") await loadView("daily");
   })();
 };

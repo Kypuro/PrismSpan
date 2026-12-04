@@ -19,6 +19,135 @@ class Monitor:
         return (self.right - self.left, self.bottom - self.top)
 
 
+def read_monitor_mm(monitor_id, px_w, px_h):
+    """Read physical panel dimensions (mm) and PPI from Windows EDID registry (<1ms)."""
+    if not isinstance(monitor_id, str) or px_w <= 0 or px_h <= 0:
+        return None
+    parts = monitor_id.split("#")
+    if len(parts) < 3 or not parts[0].upper().endswith("DISPLAY"):
+        return None
+    try:
+        import winreg
+        reg_path = rf"SYSTEM\CurrentControlSet\Enum\DISPLAY\{parts[1]}\{parts[2]}\Device Parameters"
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, reg_path) as key:
+            edid, _ = winreg.QueryValueEx(key, "EDID")
+        if not isinstance(edid, (bytes, bytearray)) or len(edid) < 23:
+            return None
+        cm_w, cm_h = int(edid[21]), int(edid[22])
+        mm_w = mm_h = 0
+        if len(edid) >= 69:
+            dtd_w = int(edid[66]) | ((int(edid[68]) & 0xF0) << 4)
+            dtd_h = int(edid[67]) | ((int(edid[68]) & 0x0F) << 8)
+            if 100 <= dtd_w <= 2500 and 100 <= dtd_h <= 2500:
+                if not (cm_w and cm_h) or (abs(dtd_w - cm_w * 10) <= 30 and abs(dtd_h - cm_h * 10) <= 30):
+                    mm_w, mm_h = dtd_w, dtd_h
+        if not (mm_w and mm_h) and cm_w > 0 and cm_h > 0:
+            mm_w, mm_h = cm_w * 10, cm_h * 10
+        if not (mm_w and mm_h):
+            return None
+        # Align panel physical orientation with current Windows display rotation (e.g. portrait).
+        if (px_w < px_h) != (mm_w < mm_h):
+            mm_w, mm_h = mm_h, mm_w
+        ppi = ((px_w / (mm_w / 25.4)) + (px_h / (mm_h / 25.4))) / 2.0
+        return (mm_w, mm_h, round(ppi, 1))
+    except Exception:
+        return None
+
+
+def monitor_ppi_map(monitors):
+    """Return {monitor_id: ppi} for monitors whose physical size can be read."""
+    out = {}
+    for m in monitors:
+        info = read_monitor_mm(m.id, *m.size)
+        if info:
+            out[m.id] = info[2]
+    return out
+
+
+def normalize_physical_layout(monitors, ppi_map=None):
+    """Scale monitor rects into a shared physical-size canvas so mixed-PPI screens align seamlessly.
+
+    Returns (canvas_monitors, ppi_map). Native pixel resolutions remain in the original `monitors`.
+    When all monitors have similar PPI (<= 5% diff) or fewer than 2 monitors, returns monitors unchanged.
+    """
+    if len(monitors) < 2:
+        return list(monitors), dict(ppi_map or {})
+    ppis = dict(ppi_map) if ppi_map is not None else monitor_ppi_map(monitors)
+    if len(ppis) < len(monitors) or any(ppis.get(m.id, 0) <= 0 for m in monitors):
+        return list(monitors), ppis
+    min_ppi = min(ppis[m.id] for m in monitors)
+    max_ppi = max(ppis[m.id] for m in monitors)
+    if max_ppi / min_ppi <= 1.05:
+        return list(monitors), ppis
+
+    # Anchor on Windows primary (0, 0) or lowest-PPI monitor; scale every monitor by min_ppi / ppi
+    # so 1 canvas unit represents the exact same physical length (mm) across all screens.
+    anchor_idx = next((i for i, m in enumerate(monitors) if m.left == 0 and m.top == 0),
+                      min(range(len(monitors)), key=lambda i: ppis[monitors[i].id]))
+    placed = {}
+
+    def scaled_size(m):
+        f = min_ppi / ppis[m.id]
+        return max(1, int(round(m.size[0] * f))), max(1, int(round(m.size[1] * f))), f
+
+    anc = monitors[anchor_idx]
+    aw, ah, _ = scaled_size(anc)
+    placed[anc.id] = Monitor(anc.id, anc.left, anc.top, anc.left + aw, anc.top + ah)
+
+    remaining = [m for m in monitors if m.id != anc.id]
+    raw_by_id = {m.id: m for m in monitors}
+    while remaining:
+        progressed = False
+        for m in list(remaining):
+            # Prefer a placed neighbor that shares a bezel edge in raw pixel space.
+            nb_id = None
+            relation = None
+            for pid in placed:
+                nb = raw_by_id[pid]
+                if m.left == nb.right:
+                    nb_id, relation = pid, "right"
+                    break
+                if m.right == nb.left:
+                    nb_id, relation = pid, "left"
+                    break
+                if m.top == nb.bottom:
+                    nb_id, relation = pid, "bottom"
+                    break
+                if m.bottom == nb.top:
+                    nb_id, relation = pid, "top"
+                    break
+            if nb_id is None and progressed:
+                continue
+            if nb_id is None:
+                nb_id = anc.id
+                relation = "free"
+            nb_raw = raw_by_id[nb_id]
+            nb_new = placed[nb_id]
+            mw, mh, mf = scaled_size(m)
+            nb_cx, nb_cy = (nb_raw.left + nb_raw.right) / 2.0, (nb_raw.top + nb_raw.bottom) / 2.0
+            m_cx, m_cy = (m.left + m.right) / 2.0, (m.top + m.bottom) / 2.0
+            nb_new_cx, nb_new_cy = (nb_new.left + nb_new.right) / 2.0, (nb_new.top + nb_new.bottom) / 2.0
+            if relation == "right":
+                nl = nb_new.right
+                nt = int(round(nb_new_cy + (m_cy - nb_cy) * mf - mh / 2.0))
+            elif relation == "left":
+                nl = nb_new.left - mw
+                nt = int(round(nb_new_cy + (m_cy - nb_cy) * mf - mh / 2.0))
+            elif relation == "bottom":
+                nt = nb_new.bottom
+                nl = int(round(nb_new_cx + (m_cx - nb_cx) * mf - mw / 2.0))
+            elif relation == "top":
+                nt = nb_new.top - mh
+                nl = int(round(nb_new_cx + (m_cx - nb_cx) * mf - mw / 2.0))
+            else:
+                nl = int(round(nb_new_cx + (m_cx - nb_cx) * mf - mw / 2.0))
+                nt = int(round(nb_new_cy + (m_cy - nb_cy) * mf - mh / 2.0))
+            placed[m.id] = Monitor(m.id, nl, nt, nl + mw, nt + mh)
+            remaining.remove(m)
+            progressed = True
+    return [placed[m.id] for m in monitors], ppis
+
+
 def bounds(monitors):
     if not monitors or any(min(m.size) <= 0 for m in monitors):
         raise ValueError("No active display with a valid physical rectangle")
@@ -67,7 +196,7 @@ def apply_monitor_offsets(monitors, offsets=None):
     return out
 
 
-def compute_viewport_crops(img_w, img_h, monitors, offset_x=0.0, offset_y=0.0, zoom=1.0):
+def compute_viewport_crops(img_w, img_h, monitors, offset_x=0.0, offset_y=0.0, zoom=1.0, native_sizes=None):
     if min(img_w, img_h) <= 0:
         raise ValueError("Invalid source dimensions")
     l, t, r, b = bounds(monitors)
@@ -81,7 +210,15 @@ def compute_viewport_crops(img_w, img_h, monitors, offset_x=0.0, offset_y=0.0, z
                     clamp(y + (m.top - t) / scale, 0, img_h),
                     clamp(x + (m.right - l) / scale, 0, img_w),
                     clamp(y + (m.bottom - t) / scale, 0, img_h)) for m in monitors}
-    ratio = 1 / scale
+    if native_sizes:
+        ratios = []
+        for m in monitors:
+            nw, nh = native_sizes.get(m.id, m.size)
+            c = rects[m.id]
+            ratios.append(min((c[2] - c[0]) / max(1, nw), (c[3] - c[1]) / max(1, nh)))
+        ratio = min(ratios) if ratios else (1 / scale)
+    else:
+        ratio = 1 / scale
     return dict(crops=rects, native_ratio=ratio,
                 sharpness="ultra" if ratio >= 1 else "good" if ratio >= .85 else "warning")
 
