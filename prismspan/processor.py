@@ -71,17 +71,15 @@ class Processor:
                         ensure_lossless_wallpaper_quality()
                     desktop.set_position(4)  # DWPOS_FILL
                     primary_slice = str((folder / "0.png").resolve())
-                    active_ids = {m.id for m in monitors}
+                    # Update global TranscodedWallpaper & broadcast WM_SETTINGCHANGE so apps like Atrium
+                    # and virtual/disconnected displays (e.g. UU Remote) always see the latest wallpaper.
+                    if isinstance(desktop, Desktop):
+                        try:
+                            desktop.set_wallpaper(None, primary_slice)
+                        except OSError:
+                            pass
                     for n, m in enumerate(monitors):
                         desktop.set_wallpaper(m.id, str((folder / f"{n}.png").resolve()))
-                    # Also sync remembered/disconnected virtual displays (e.g. remote desktop IDD like UU Remote)
-                    if hasattr(desktop, "all_monitor_ids"):
-                        for mid in desktop.all_monitor_ids():
-                            if mid and mid not in active_ids:
-                                try:
-                                    desktop.set_wallpaper(mid, primary_slice)
-                                except OSError:
-                                    pass
                     if item_id is not None:
                         with self.store.edit() as s:
                             s["settings"]["last_item"] = item_id
