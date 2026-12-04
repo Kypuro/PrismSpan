@@ -6,7 +6,7 @@ from uuid import uuid4
 
 from PIL import Image, ImageFilter, ImageOps
 
-from .topology import Desktop, apply_monitor_offsets, compute_viewport_crops
+from .topology import Desktop, apply_monitor_offsets, compute_viewport_crops, set_system_wallpaper_fallback
 
 
 def ensure_lossless_wallpaper_quality():
@@ -19,12 +19,24 @@ def ensure_lossless_wallpaper_quality():
 
 
 def snapshot(desktop, monitors):
-    return {"position": desktop.position(), "paths": {m.id: desktop.wallpaper(m.id) for m in monitors}}
+    try:
+        pos = desktop.position()
+    except OSError:
+        pos = 4
+    paths = {}
+    for m in monitors:
+        try:
+            paths[m.id] = desktop.wallpaper(m.id)
+        except OSError:
+            paths[m.id] = ""
+    return {"position": pos, "paths": paths}
 
 
 def restore(desktop, snap):
     errors = []
     for key, path in snap["paths"].items():
+        if not path:
+            continue
         try:
             desktop.set_wallpaper(key, path)
         except OSError as exc:
@@ -67,19 +79,50 @@ class Processor:
                 old_history = self.store.read()["history"]
                 self.store.push_history(before)
                 try:
-                    if isinstance(desktop, Desktop):
+                    is_real = isinstance(desktop, Desktop)
+                    if is_real:
                         ensure_lossless_wallpaper_quality()
-                    desktop.set_position(4)  # DWPOS_FILL
+                        try:
+                            desktop.enable(True)
+                        except OSError:
+                            pass
                     primary_slice = str((folder / "0.png").resolve())
+                    pos_set = False
+                    try:
+                        desktop.set_position(4)  # DWPOS_FILL
+                        pos_set = True
+                    except OSError:
+                        if not is_real:
+                            raise
                     # Update global TranscodedWallpaper & broadcast WM_SETTINGCHANGE so apps like Atrium
-                    # and virtual/disconnected displays (e.g. UU Remote) always see the latest wallpaper.
-                    if isinstance(desktop, Desktop):
+                    # and virtual/disconnected displays (e.g. UU Remote) always see the latest wallpaper,
+                    # and exit Windows Spotlight / Slideshow mode before per-monitor assignment.
+                    if is_real:
                         try:
                             desktop.set_wallpaper(None, primary_slice)
                         except OSError:
                             pass
+                    applied_any = False
+                    last_err = None
                     for n, m in enumerate(monitors):
-                        desktop.set_wallpaper(m.id, str((folder / f"{n}.png").resolve()))
+                        slice_path = str((folder / f"{n}.png").resolve())
+                        try:
+                            desktop.set_wallpaper(m.id, slice_path)
+                            applied_any = True
+                        except OSError as exc:
+                            if not is_real:
+                                raise
+                            last_err = exc
+                    if is_real and not applied_any:
+                        # Single-monitor / RDP / Spotlight fallback via Win32 SystemParametersInfoW
+                        set_system_wallpaper_fallback(primary_slice)
+                    elif is_real and last_err and len(monitors) == 1:
+                        set_system_wallpaper_fallback(primary_slice)
+                    if not pos_set:
+                        try:
+                            desktop.set_position(4)
+                        except OSError:
+                            pass
                     if item_id is not None:
                         with self.store.edit() as s:
                             s["settings"]["last_item"] = item_id

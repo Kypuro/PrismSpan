@@ -291,7 +291,7 @@ function showSelection() {
   $("favorite").title = i?.favorite ? t.favDel : t.favAdd;
   $("favorite").setAttribute("aria-label", $("favorite").title);
   const thumbUrl = available ? thumbSrc(i) : "";
-  const fullUrl = available ? (i.thumb_url || ("/api/image/" + i.id)) : "";
+  const fullUrl = available ? (i.stage_url || i.thumb_url || ("/api/image/" + i.id)) : "";
   for (const img of $("stage").querySelectorAll("img")) {
     if (available) {
       if (img.dataset.loadedId !== i.id) {

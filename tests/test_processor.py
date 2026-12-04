@@ -124,3 +124,13 @@ def test_final_persistence_error_restores_original_desktop(proc, desktop, tmp_pa
         proc.apply_wallpaper(path,item_id="item")
     assert desktop.paths==original and desktop.pos==2
     assert not store.read()["history"] and not list(proc.slices.iterdir())
+
+
+def test_spotlight_or_solid_color_snapshot_does_not_block_apply(proc, desktop, tmp_path, make_image, monkeypatch):
+    path = tmp_path / "spotlight.png"
+    path.write_bytes(make_image())
+    monkeypatch.setattr(desktop, "wallpaper", lambda key: (_ for _ in ()).throw(OSError(0x80004005, "E_FAIL")))
+    monkeypatch.setattr(desktop, "position", lambda: (_ for _ in ()).throw(OSError(0x80004005, "E_FAIL")))
+    res = proc.apply_wallpaper(path)
+    assert res["sharpness"] in ("ultra", "good", "warning")
+    assert desktop.pos == 4 and all(Path(p).is_file() for p in desktop.paths.values())

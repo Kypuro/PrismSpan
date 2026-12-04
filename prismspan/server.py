@@ -7,6 +7,7 @@ import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlsplit
 
 from PIL import Image, UnidentifiedImageError
@@ -234,6 +235,13 @@ class Handler(BaseHTTPRequestHandler):
             self.reply({"error": "作品或文件不存在，可能已被移动"}, 404)
         except (ValueError, TypeError, UnidentifiedImageError, Image.DecompressionBombError) as exc:
             self.reply({"error": str(exc) if not isinstance(exc, UnidentifiedImageError) else "无法识别此图片"}, 400)
+        except (HTTPError, URLError, TimeoutError) as exc:
+            logging.warning("Remote fetch failed for %s: %s", path, exc)
+            self.reply({"error": "原图下载超时或网络受限，请在设置中检查代理后重试"}, 502)
+        except OSError as exc:
+            logging.exception("System/IO request failed: %s", path)
+            detail = f" ({exc})" if str(exc) else ""
+            self.reply({"error": f"系统上屏或文件读写失败{detail}，请检查桌面背景设置或显示器连接"}, 500)
         except Exception:
             logging.exception("Gallery request failed: %s", path)
             self.reply({"error": "操作未完成，请检查显示器连接、原图或应用日志"}, 500)
@@ -251,7 +259,7 @@ class GalleryHTTPServer(ThreadingHTTPServer):
 
     def get_request(self):
         sock, address = super().get_request()
-        sock.settimeout(20)
+        sock.settimeout(60)
         return sock, address
 
 

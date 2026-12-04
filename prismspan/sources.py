@@ -5,7 +5,7 @@ import os
 import random
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeout, as_completed
 from datetime import date
 from pathlib import Path
 from urllib.error import HTTPError
@@ -62,23 +62,30 @@ SEED_TITLES = {"nature_lake_6k": "湖山之间", "nature_mist_valley_6k": "雾�
                "anime_sunset_6k": "暮色天际", "anime_suzume_door_8k": "旷野之门"}
 
 
-def fetch(url, limit, proxy=""):
+def fetch(url, limit, proxy="", timeout=8, retries=1):
     req = Request(url, headers={"User-Agent": "PrismSpan/1.0 (desktop wallpaper gallery)"})
     opener = build_opener(ProxyHandler({"http": proxy, "https": proxy})) if proxy else None
     last_err = None
-    for attempt in range(2):
+    for attempt in range(max(1, retries)):
         try:
-            cm = opener.open(req, timeout=6) if opener else urlopen(req, timeout=6)
+            cm = opener.open(req, timeout=timeout) if opener else urlopen(req, timeout=timeout)
             with cm as response:
-                data = response.read(limit + 1)
-            if len(data) > limit:
-                raise ValueError("文件过大")
-            return data
+                chunks = []
+                total = 0
+                while True:
+                    chunk = response.read(min(262144, limit + 1 - total))
+                    if not chunk:
+                        break
+                    chunks.append(chunk)
+                    total += len(chunk)
+                    if total > limit:
+                        raise ValueError("文件过大")
+                return b"".join(chunks)
         except OSError as exc:
             last_err = exc
-            if isinstance(exc, HTTPError) or attempt == 1:
+            if isinstance(exc, HTTPError) or attempt >= max(1, retries) - 1:
                 raise
-            time.sleep(0.15)
+            time.sleep(0.25)
     raise last_err
 
 
@@ -120,10 +127,13 @@ def item_available(item):
 
 def public(item, state):
     use_direct = not state.get("settings", {}).get("proxy", "").strip()
+    has_local = bool(item.get("path") and Path(item["path"]).is_file())
+    thumb = item.get("thumb_url", "") if (use_direct and not has_local) else ""
+    stage = (item.get("stage_url") or item.get("thumb_url", "")) if (use_direct and not has_local) else ""
     return {**{k: item[k] for k in ("id", "title", "width", "height", "category", "origin")},
             "available": item_available(item), "favorite": item["id"] in state["favorites"],
             "crop": state["favorites"].get(item["id"]),
-            "thumb_url": item.get("thumb_url", "") if (use_direct and not (item.get("path") and Path(item["path"]).is_file())) else ""}
+            "thumb_url": thumb, "stage_url": stage}
 
 
 class Library:
@@ -134,17 +144,18 @@ class Library:
         self.img_lock = threading.Lock()
         self.selection = random.Random()
         self.retry_at = 0
+        self._cooldowns = {}
         self.raw, self.previews = store.root / "raw", store.root / "previews"
         self.raw.mkdir(exist_ok=True)
         self.previews.mkdir(exist_ok=True)
         if seed_dir and Path(seed_dir).is_dir():
             self.seed(Path(seed_dir))
 
-    def request(self, url, limit):
+    def request(self, url, limit, timeout=6, retries=1):
         if self._custom_request is not None:
             return self._custom_request(url, limit)
         proxy = self.store.read()["settings"].get("proxy", "").strip()
-        return fetch(url, limit, proxy)
+        return fetch(url, limit, proxy, timeout=timeout, retries=retries)
 
     def seed(self, folder):
         known = self.store.read()["items"]
@@ -207,7 +218,7 @@ class Library:
             keys = (k for k in reversed(s["items"]) if s["items"][k]["origin"] in ("local", "seed"))
         return [public(s["items"][k], s) for k in keys if k in s["items"]]
 
-    def register_remote(self, rid, name, w, h, category, origin, remote_url, thumb_url="", dhash=""):
+    def register_remote(self, rid, name, w, h, category, origin, remote_url, thumb_url="", dhash="", stage_url=""):
         key = hashlib.sha256(f"{origin}:{rid}".encode("utf-8")).hexdigest()
         with self.img_lock:
             existing = self.store.read()["items"].get(key)
@@ -219,7 +230,8 @@ class Library:
                 return existing
             item = dict(id=key, title=name[:180], category=category, width=int(w), height=int(h),
                         path="", origin=origin, remote=rid, remote_url=remote_url,
-                        thumb_url=thumb_url or remote_url, dhash=dhash)
+                        thumb_url=thumb_url or remote_url, stage_url=stage_url or thumb_url or remote_url,
+                        dhash=dhash)
             with self.store.edit() as s:
                 s["items"][key] = item
         return item
@@ -256,7 +268,7 @@ class Library:
         url = item.get("remote_url", "")
         if not url:
             raise FileNotFoundError("原图已移动或删除")
-        data = self.request(url, MAX_BYTES)
+        data = self.request(url, MAX_BYTES, timeout=45, retries=2)
         (w, h), ext = inspect_image(io.BytesIO(data), decode=True)
         if w < floor[0] or h < floor[1]:
             raise ValueError("原图小于画布分辨率")
@@ -346,7 +358,7 @@ class Library:
 
     def _fetch_wikimedia(self, category, floor, quota, seen_remote, blocked, deadline):
         cats = WIKIMEDIA_CATS.get(category)
-        if not cats or quota <= 0:
+        if not cats or quota <= 0 or time.monotonic() < self._cooldowns.get("wikimedia", 0):
             return 0
         cat_name = self.selection.choice(cats)
         year = self.selection.randint(2014, 2025)
@@ -360,7 +372,7 @@ class Library:
         })
         added = 0
         try:
-            result = json.loads(self.request("https://commons.wikimedia.org/w/api.php?" + params, 2_000_000))
+            result = json.loads(self.request("https://commons.wikimedia.org/w/api.php?" + params, 2_000_000, timeout=4, retries=1))
             if not isinstance(result, dict):
                 return 0
             pages = list((result.get("query") or {}).get("pages", {}).values())
@@ -379,23 +391,24 @@ class Library:
                     continue
                 raw_title = Path(str(page.get("title", "")).replace("File:", "")).stem.replace("_", " ")[:36]
                 title = f"{LABELS[category]} · {raw_title}" if raw_title else f"{LABELS[category]} · Wikimedia"
-                item = self.register_remote(rid, title, w, h, category, "wikimedia", url, thumb)
+                item = self.register_remote(rid, title, w, h, category, "wikimedia", url, thumb, stage_url=thumb)
                 seen_remote.add(rid)
                 if item["id"] not in blocked:
                     added += 1
         except (HTTPError, OSError, ValueError, KeyError, TypeError):
-            pass
+            if self._custom_request is None:
+                self._cooldowns["wikimedia"] = time.monotonic() + 300
         return added
 
     def _fetch_nasa(self, floor, quota, seen_remote, blocked, deadline):
-        if quota <= 0:
+        if quota <= 0 or time.monotonic() < self._cooldowns.get("nasa", 0):
             return 0
         q = self.selection.choice(NASA_QUERIES)
         page = self.selection.randint(1, 5)
         params = urlencode({"q": q, "media_type": "image", "page": str(page), "page_size": "15"})
         added = 0
         try:
-            result = json.loads(self.request("https://images-api.nasa.gov/search?" + params, 2_000_000))
+            result = json.loads(self.request("https://images-api.nasa.gov/search?" + params, 2_000_000, timeout=4, retries=1))
             if not isinstance(result, dict):
                 return 0
             rows = (result.get("collection") or {}).get("items", [])
@@ -412,20 +425,21 @@ class Library:
                 if not nid or rid in seen_remote or not href.startswith("https://images-assets.nasa.gov/"):
                     continue
                 try:
-                    assets = json.loads(self.request(href, 512_000))
+                    assets = json.loads(self.request(href, 512_000, timeout=4, retries=1))
                     img_url = next((u for u in assets if isinstance(u, str) and u.startswith("https://")
                                     and u.lower().endswith((".jpg", ".png")) and ("~orig" in u or "~large" in u)), None)
                     if not img_url:
                         continue
                     title = f"深空观测 · {str(meta.get('title', nid))[:32]}"
-                    item = self.register_remote(rid, title, max(floor[0], 4096), max(floor[1], 2560), "space", "nasa", img_url, thumb or img_url)
+                    item = self.register_remote(rid, title, max(floor[0], 4096), max(floor[1], 2560), "space", "nasa", img_url, thumb or img_url, stage_url=thumb or img_url)
                     seen_remote.add(rid)
                     if item["id"] not in blocked:
                         added += 1
                 except (HTTPError, OSError, ValueError, KeyError, TypeError):
                     continue
         except (HTTPError, OSError, ValueError, KeyError, TypeError):
-            pass
+            if self._custom_request is None:
+                self._cooldowns["nasa"] = time.monotonic() + 300
         return added
 
     def _fetch_wallhaven(self, category, floor, quota, seen_remote, blocked, deadline):
@@ -442,7 +456,7 @@ class Library:
         query = urlencode(params)
         added = 0
         try:
-            result = json.loads(self.request("https://wallhaven.cc/api/v1/search?" + query, 2_000_000))
+            result = json.loads(self.request("https://wallhaven.cc/api/v1/search?" + query, 2_000_000, timeout=6, retries=1))
             rows = result["data"]
             if not isinstance(rows, list):
                 raise ValueError("Invalid search response")
@@ -467,8 +481,9 @@ class Library:
                             or not self._matches_orientation(dx, dy, orient)):
                         continue
                     thumbs = row.get("thumbs") if isinstance(row.get("thumbs"), dict) else {}
-                    thumb = thumbs.get("original") or thumbs.get("large") or thumbs.get("small") or url
-                    item = self.register_remote(rid, f"{LABELS[category]} · {rid}", dx, dy, category, "wallhaven", url, thumb)
+                    stage_thumb = thumbs.get("original") or thumbs.get("large") or thumbs.get("small") or url
+                    grid_thumb = (thumbs.get("large") or stage_thumb) if dx >= dy else stage_thumb
+                    item = self.register_remote(rid, f"{LABELS[category]} · {rid}", dx, dy, category, "wallhaven", url, grid_thumb, stage_url=stage_thumb)
                     seen_remote.add(rid)
                     if item["id"] not in blocked:
                         added += 1
@@ -489,12 +504,12 @@ class Library:
         categories = [c for c in WEIGHTS if weights.get(c, 0) > 0]
         self.selection.shuffle(categories)
         categories.sort(key=lambda c: -weights.get(c, 0))
-        # Pick up to 3 top/varied categories per refresh so each batch returns in ~1s!
         chosen = categories[:3]
         total_weight = sum(weights.get(c, 0) for c in chosen) or 1.0
-        deadline = time.monotonic() + 7
+        deadline = time.monotonic() + 6
+        pool = ThreadPoolExecutor(max_workers=4)
         tasks = []
-        with ThreadPoolExecutor(max_workers=4) as pool:
+        try:
             for category in chosen:
                 quota = max(2, round(10 * weights.get(category, 0) / total_weight))
                 tasks.append(pool.submit(self._fetch_wallhaven, category, floor, quota, seen_remote, blocked, deadline))
@@ -504,23 +519,23 @@ class Library:
                     tasks.append(pool.submit(self._fetch_nasa, floor, 2, seen_remote, blocked, deadline))
             any_added = 0
             wh_error = ""
-            for fut in as_completed(tasks):
-                res = fut.result()
-                if isinstance(res, tuple):
-                    got, err = res
-                    any_added += got
-                    if err and not wh_error:
-                        wh_error = err
-                else:
-                    any_added += res
-        return "" if any_added else wh_error
+            try:
+                for fut in as_completed(tasks, timeout=5.5):
+                    res = fut.result()
+                    if isinstance(res, tuple):
+                        got, err = res
+                        any_added += got
+                        if err and not wh_error:
+                            wh_error = err
+                    else:
+                        any_added += res
+            except FuturesTimeout:
+                pass
+            return "" if any_added else wh_error
+        finally:
+            pool.shutdown(wait=False, cancel_futures=True)
 
     def _pick_unique(self, candidates, eligible, weights, existing_hashes, limit=8):
-        # Concurrently ensure lightweight thumbnail dHashes for visual deduplication
-        need_hash = [k for k in candidates[:24] if not eligible[k].get("dhash")]
-        if need_hash:
-            with ThreadPoolExecutor(max_workers=6) as pool:
-                list(pool.map(self.ensure_dhash, need_hash))
         s = self.store.read()
         keys = []
         pool_keys = list(candidates)
@@ -644,7 +659,7 @@ class Library:
             query = urlencode(params)
             ids = []
             try:
-                result = json.loads(self.request("https://wallhaven.cc/api/v1/search?" + query, 2_000_000))
+                result = json.loads(self.request("https://wallhaven.cc/api/v1/search?" + query, 2_000_000, timeout=6, retries=1))
                 if isinstance(result, dict) and isinstance(result.get("meta"), dict):
                     last_page = max(last_page, int(result["meta"].get("last_page") or 1))
                 rows = result.get("data", []) if isinstance(result, dict) else []
@@ -660,11 +675,12 @@ class Library:
                                 or not self._matches_orientation(dx, dy, orient)):
                             continue
                         thumbs = row.get("thumbs") if isinstance(row.get("thumbs"), dict) else {}
-                        thumb = thumbs.get("original") or thumbs.get("large") or thumbs.get("small") or url
+                        stage_thumb = thumbs.get("original") or thumbs.get("large") or thumbs.get("small") or url
+                        grid_thumb = (thumbs.get("large") or stage_thumb) if dx >= dy else stage_thumb
                         wh_cat = str(row.get("category") or "general")
                         cat = category if category in WEIGHTS else (wh_cat if wh_cat in LABELS else "general")
                         title = f"Wallhaven · {rid}"
-                        item = self.register_remote(rid, title, dx, dy, cat, "wallhaven", url, thumb)
+                        item = self.register_remote(rid, title, dx, dy, cat, "wallhaven", url, grid_thumb, stage_url=stage_thumb)
                         ids.append(item["id"])
                     except (ValueError, KeyError, TypeError):
                         continue
@@ -675,7 +691,7 @@ class Library:
             return ids
 
         def search_wikimedia():
-            if category == "anime":
+            if category == "anime" or time.monotonic() < self._cooldowns.get("wikimedia", 0):
                 return []
             params = urlencode({
                 "action": "query", "generator": "search", "gsrnamespace": "6",
@@ -684,7 +700,7 @@ class Library:
             })
             ids = []
             try:
-                result = json.loads(self.request("https://commons.wikimedia.org/w/api.php?" + params, 2_000_000))
+                result = json.loads(self.request("https://commons.wikimedia.org/w/api.php?" + params, 2_000_000, timeout=4, retries=1))
                 if not isinstance(result, dict):
                     return []
                 pages = list((result.get("query") or {}).get("pages", {}).values())
@@ -698,17 +714,24 @@ class Library:
                         continue
                     raw_title = Path(str(page_obj.get("title", "")).replace("File:", "")).stem.replace("_", " ")[:32]
                     cat = category if category in WEIGHTS else "nature"
-                    item = self.register_remote(rid, f"{keyword or LABELS[cat]} · {raw_title}", w, h, cat, "wikimedia", url, thumb)
+                    item = self.register_remote(rid, f"{keyword or LABELS[cat]} · {raw_title}", w, h, cat, "wikimedia", url, thumb, stage_url=thumb)
                     ids.append(item["id"])
             except (HTTPError, OSError, ValueError, KeyError, TypeError):
-                pass
+                if self._custom_request is None:
+                    self._cooldowns["wikimedia"] = time.monotonic() + 300
             return ids
 
-        with ThreadPoolExecutor(max_workers=2) as pool:
+        pool = ThreadPoolExecutor(max_workers=2)
+        try:
             f_wh = pool.submit(search_wallhaven, floor[0], floor[1])
             f_wm = pool.submit(search_wikimedia)
-            found.extend(f_wh.result())
-            found.extend(f_wm.result())
+            try:
+                for fut in as_completed([f_wh, f_wm], timeout=5.5):
+                    found.extend(fut.result())
+            except FuturesTimeout:
+                pass
+        finally:
+            pool.shutdown(wait=False, cancel_futures=True)
 
         if keyword and len(found) < 12 and (min_w < floor[0] or min_h < floor[1]):
             found.extend(search_wallhaven(min_w, min_h))

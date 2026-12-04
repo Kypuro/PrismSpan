@@ -176,7 +176,21 @@ class Desktop:
     def set_position(self, value):
         self._call(10, (C.c_int,), value)
 
+    def enable(self, enabled=True):
+        self._call(15, (W.BOOL,), 1 if enabled else 0)
+
     def __exit__(self, *_):
         C.WINFUNCTYPE(C.c_ulong, C.c_void_p)(self.table[2])(self.ptr)
         if self.uninit:
             self.ole.CoUninitialize()
+
+
+def set_system_wallpaper_fallback(path):
+    """Fallback via SystemParametersInfoW(SPI_SETDESKWALLPAPER) when IDesktopWallpaper fails."""
+    SPI_SETDESKWALLPAPER = 0x0014
+    SPIF_UPDATEINIFILE = 0x01
+    SPIF_SENDCHANGE = 0x02
+    user32 = C.WinDLL("user32", use_last_error=True)
+    ok = user32.SystemParametersInfoW(SPI_SETDESKWALLPAPER, 0, str(path), SPIF_UPDATEINIFILE | SPIF_SENDCHANGE)
+    if not ok:
+        raise C.WinError(C.get_last_error())
