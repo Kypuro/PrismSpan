@@ -46,7 +46,11 @@ def test_full_api_workflow(client, desktop, make_image):
     client("/api/favorite",{"id":key,"enabled":True})
     client("/api/crop",{"id":key,"crop":{"offset_x":.4,"zoom":1.8}})
     assert client("/api/favorites")["items"][0]["crop"]["zoom"]==1.8
+    assert client("/api/progress/"+key)["stage"]=="idle"
     original=desktop.paths.copy()
+    assert client("/api/calibration_pattern",{})=={"ok":True}
+    client("/api/undo",{})
+    assert desktop.paths==original
     client("/api/apply",{"id":key,"monitors":top["monitors"]})
     assert desktop.paths!=original and client("/api/settings")["canUndo"]
     client("/api/undo",{})

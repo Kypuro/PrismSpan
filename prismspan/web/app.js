@@ -5,8 +5,13 @@ const I18N = {
     views: {daily:"今日精选", discover:"探索发现", favorites:"我的收藏", local:"本地图库"},
     origins: {seed:"本地精选", local:"本地导入", wallhaven:"Wallhaven", wikimedia:"Wikimedia", nasa:"NASA"},
     studio: "构图工作台", connected: n => n + " 台显示器已连接", detecting: "正在检测显示器",
-    modePan: "移动画面", modeAlign: "校准屏幕", alignReset: "重置校准",
+    modePan: "移动画面", modeAlign: "校准屏幕", alignPattern: "标尺上屏", alignPatternOn: "标尺已上屏", alignReset: "重置校准",
     zoom: "画面缩放", reset: "复位", apply: "一键上屏", applying: "正在上屏",
+    stConnect: "连接下载…", stSlicing: "正在切片…", stApplying: "正在上屏…",
+    tCalPattern: "跨屏对准标尺已上屏：拖动或按方向键微调，黄线对齐高度、斜线对齐边框间距",
+    tCalSaved: "校准已保存，点「一键上屏」即可应用",
+    slowProxyHint: " · 代理较慢，切更快节点可秒级上屏",
+    alignReadout: (idx, sx, sy) => "屏幕 " + idx + " · 间距 X " + sx + " · 高度 Y " + sy + "（拖动或方向键实时同步）",
     pending: "待检测", ultra: "原生极清", good: "高清", warning: "低于原生",
     noSelection: "未选择作品", stageEmpty: "尚未选择作品", missingRaw: "原图已移动或删除",
     all: "全部", searchPh: "搜索 5K+ 关键词，如 aurora / tokyo…", searchBtn: "搜索",
@@ -22,7 +27,6 @@ const I18N = {
     dropTitle: "导入本地壁纸", dropSub: "松开以加入图库",
     empty: {daily:"暂无匹配当前画布的今日精选", discover:"暂未找到匹配的壁纸", favorites:"还没有收藏的构图", local:"本地图库为空"},
     emptyAct: {favorites:"逛逛今日精选", discover:"重置筛选", other:"导入本地图片"},
-    alignReadout: (idx, sx, sy) => "屏幕 " + idx + " · X " + sx + "px · Y " + sy + "px（拖动或方向键微调）",
     discoverPrefix: "探索 · ",
     tFavOn: "已收藏当前构图", tFavOff: "已取消收藏", tDismiss: "已从精选中隐藏",
     tApplying: t => "正在准备原图并上屏：" + t + "…", tApplied: (n, t) => "已应用到 " + n + " 台显示器：" + t,
@@ -35,8 +39,13 @@ const I18N = {
     views: {daily:"Today's Picks", discover:"Discover", favorites:"Favorites", local:"Local"},
     origins: {seed:"Curated", local:"Local Import", wallhaven:"Wallhaven", wikimedia:"Wikimedia", nasa:"NASA"},
     studio: "Viewport Studio", connected: n => n + (n === 1 ? " Display Connected" : " Displays Connected"), detecting: "Detecting displays",
-    modePan: "Pan Image", modeAlign: "Calibrate", alignReset: "Reset",
+    modePan: "Pan Image", modeAlign: "Calibrate", alignPattern: "Test Grid", alignPatternOn: "Grid Live", alignReset: "Reset",
     zoom: "Zoom", reset: "Reset", apply: "Apply to Displays", applying: "Applying…",
+    stConnect: "Connecting…", stSlicing: "Slicing…", stApplying: "Applying…",
+    tCalPattern: "Alignment grid applied: drag or use arrow keys — match gold line for height, diagonals for bezel gap",
+    tCalSaved: "Calibration saved — click Apply to update wallpaper",
+    slowProxyHint: " · slow proxy, switch node for faster apply",
+    alignReadout: (idx, sx, sy) => "Display " + idx + " · Gap X " + sx + " · Height Y " + sy + " (live sync)",
     pending: "Pending", ultra: "Native Sharp", good: "HD", warning: "Below Native",
     noSelection: "No Wallpaper Selected", stageEmpty: "Select a wallpaper", missingRaw: "Source image missing",
     all: "All", searchPh: "Search 5K+ keywords, e.g. aurora / tokyo…", searchBtn: "Search",
@@ -52,7 +61,6 @@ const I18N = {
     dropTitle: "Import Local Wallpapers", dropSub: "Release to add to library",
     empty: {daily:"No picks matching your display canvas", discover:"No matching wallpapers found", favorites:"No saved favorites yet", local:"Local library is empty"},
     emptyAct: {favorites:"Browse Today's Picks", discover:"Reset Filters", other:"Import Local Images"},
-    alignReadout: (idx, sx, sy) => "Display " + idx + " · X " + sx + "px · Y " + sy + "px (drag or arrow keys)",
     discoverPrefix: "Discover · ",
     tFavOn: "Saved to Favorites", tFavOff: "Removed from Favorites", tDismiss: "Hidden from picks",
     tApplying: t => "Preparing & applying: " + t + "…", tApplied: (n, t) => "Applied to " + n + " display(s): " + t,
@@ -70,10 +78,10 @@ const clip = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 let topology, items = [], selected, crop = base(), view = "daily", ticket = 0, frame = 0;
 let dragging, pendingApply = false, busyRefresh = false, importing = false, toastTimer, date = "";
 let activeLayer = 0, previousImage = "", saveQueue = Promise.resolve();
-let alignMode = false, activeMonitor = 1, monitorOffsets = {};
+let alignMode = false, activeMonitor = 1, monitorOffsets = {}, calPatternActive = false, liveAlignTimer = null;
 let busyMore = false, masonryCols = [], masonryHeights = [], masonryColCount = 0;
 let idleTimer = null, idlePrefetches = 0, lastMoreAt = 0, activeCat = "", activeQuery = "";
-let searchPage = 1, searchHasMore = true, prefetchTimer = null;
+let searchPage = 1, searchHasMore = true, prefetchTimer = null, stageUpgradeImg = null;
 
 function element(tag, cls, value) {
   const el = document.createElement(tag);
@@ -90,11 +98,19 @@ function paintIcon(el, name) {
 function icon(name) { return paintIcon(element("i"), name); }
 document.querySelectorAll("[data-icon]").forEach(el => paintIcon(el, el.dataset.icon));
 document.querySelectorAll("button[title]").forEach(el => el.setAttribute("aria-label", el.title));
-function toast(message) {
+function toast(message, sticky = false) {
   $("toast").textContent = message;
   $("toast").classList.add("show");
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => $("toast").classList.remove("show"), 3600);
+  if (!sticky) toastTimer = setTimeout(() => $("toast").classList.remove("show"), 3600);
+}
+function formatBytes(n) {
+  if (!n || n <= 0) return "";
+  return n >= 1024 * 1024 ? (n / (1024 * 1024)).toFixed(1) + " MB" : Math.round(n / 1024) + " KB";
+}
+function formatSpeed(bps) {
+  if (!bps || bps <= 0) return "";
+  return bps >= 1024 * 1024 ? (bps / (1024 * 1024)).toFixed(1) + " MB/s" : Math.round(bps / 1024) + " KB/s";
 }
 async function api(path, body) {
   const r = await fetch("/api/" + path, body === undefined ? {} : {
@@ -146,6 +162,7 @@ function applyLanguage() {
   document.querySelector("main h1").textContent = t.studio;
   $("mode-pan").textContent = t.modePan;
   $("mode-align").textContent = t.modeAlign;
+  $("align-pattern").textContent = calPatternActive ? t.alignPatternOn : t.alignPattern;
   $("align-reset").textContent = t.alignReset;
   const zSpan = document.querySelector(".adjust-title span");
   if (zSpan) zSpan.replaceChildren(zSpan.querySelector("i"), document.createTextNode(t.zoom));
@@ -204,6 +221,9 @@ function applyLanguage() {
 }
 function updateAlignHint() {
   const hasOffset = Object.values(monitorOffsets).some(o => o && (o.dx || o.dy));
+  $("align-pattern").hidden = !alignMode;
+  $("align-pattern").classList.toggle("active", calPatternActive);
+  $("align-pattern").textContent = calPatternActive ? L().alignPatternOn : L().alignPattern;
   $("align-reset").hidden = !alignMode && !hasOffset;
   $("align-hint").hidden = !alignMode;
   if (!alignMode || !topology) return;
@@ -215,12 +235,41 @@ function updateAlignHint() {
   Array.from($("stage").children).forEach((el, i) => el.classList.toggle("active-monitor", i === idx));
 }
 function setAlignMode(on) {
+  const wasCal = calPatternActive;
   alignMode = on;
   $("mode-pan").classList.toggle("active", !on);
   $("mode-align").classList.toggle("active", on);
   $("stage").classList.toggle("align-mode", on);
   if (topology && activeMonitor >= topology.monitors.length) activeMonitor = topology.monitors.length - 1;
   updateAlignHint();
+  if (!on && wasCal) {
+    calPatternActive = false;
+    updateAlignHint();
+    if (selected?.available && selected?.cached && !pendingApply) {
+      act(() => applyItem(selected))();
+    } else {
+      toast(L().tCalSaved);
+    }
+  }
+}
+function scheduleLiveAlignSync() {
+  clearTimeout(liveAlignTimer);
+  if (!alignMode) return;
+  liveAlignTimer = setTimeout(async () => {
+    await saveQueue;
+    if (pendingApply) return;
+    try {
+      if (calPatternActive) {
+        await api("calibration_pattern", {});
+        $("undo").disabled = false;
+      } else if (selected?.available && selected?.cached) {
+        await api("apply", {id: selected.id, crop: {...crop}, monitors: topology.monitors});
+        $("undo").disabled = false;
+      }
+    } catch (e) {
+      toast(e.message);
+    }
+  }, 360);
 }
 function saveCalibration() {
   const payload = {};
@@ -228,6 +277,7 @@ function saveCalibration() {
     if (v && (v.dx || v.dy)) payload[k] = {dx: v.dx, dy: v.dy};
   }
   saveQueue = saveQueue.then(() => api("calibration", {offsets: payload})).catch(e => toast(e.message));
+  scheduleLiveAlignSync();
 }
 function setupTopology(top) {
   topology = top;
@@ -294,7 +344,8 @@ function showSelection() {
   $("title").textContent = i?.title || t.noSelection; $("title").title = i?.title || "";
   $("category").textContent = i ? (t.categories[i.category] || i.category) : "";
   $("origin").textContent = i ? (t.origins[i.origin] || i.origin) : "";
-  $("dimensions").textContent = i ? i.width + " × " + i.height + " px" : "";
+  const sizeText = i?.file_size ? " · " + formatBytes(i.file_size) : "";
+  $("dimensions").textContent = i ? i.width + " × " + i.height + " px" + sizeText : "";
   $("apply").disabled = !available || !topology || pendingApply;
   $("favorite").disabled = !i;
   $("reset").disabled = $("zoom").disabled = !available;
@@ -319,10 +370,19 @@ function showSelection() {
     }
     img.hidden = !available;
   }
+  if (stageUpgradeImg) {
+    stageUpgradeImg.onload = null;
+    stageUpgradeImg.onerror = null;
+    stageUpgradeImg.src = "";
+    stageUpgradeImg = null;
+  }
   if (available && needUpgrade) {
     const hi = new Image();
+    stageUpgradeImg = hi;
     hi.referrerPolicy = "no-referrer";
     hi.onload = () => {
+      if (stageUpgradeImg === hi) stageUpgradeImg = null;
+      if (!i.stage_url) i.cached = true;
       if (selected?.id !== i.id) return;
       for (const img of $("stage").querySelectorAll("img")) {
         img.src = fullUrl;
@@ -341,9 +401,11 @@ function select(item) {
   selected = item; crop = {...base(), ...item?.crop};
   showSelection();
   clearTimeout(prefetchTimer);
-  if (item?.available && item.origin !== "local" && item.origin !== "seed") {
+  // Wallhaven items already download via /api/image/<id> in showSelection(); only trigger explicit
+  // /api/prefetch for direct-stage online items (Wikimedia/NASA) or to cancel stale downloads on switch.
+  if (item?.available && (item.stage_url || item.cached || item.origin === "local" || item.origin === "seed")) {
     const pid = item.id;
-    prefetchTimer = setTimeout(() => { api("prefetch", {id: pid}).catch(() => {}); }, 250);
+    prefetchTimer = setTimeout(() => { api("prefetch", {id: pid}).catch(() => {}); }, item.stage_url ? 250 : 0);
   }
   const tiles = $("gallery").querySelectorAll(".tile");
   if (tiles.length === items.length) {
@@ -589,13 +651,54 @@ $("favorite").onclick = act(()=>favorite(selected));
 async function applyItem(item) {
   if (!item?.available || !topology || pendingApply) return;
   if (selected?.id !== item.id) select(item);
-  pendingApply=true; $("apply").disabled=true; $("apply").lastElementChild.textContent="正在上屏";
-  toast("正在准备原图并上屏：" + item.title + "…");
+  pendingApply = true;
+  $("apply").disabled = true;
+  $("apply").lastElementChild.textContent = L().applying;
+  toast(L().tApplying(item.title), true);
+  const startedAt = Date.now();
+  const poll = setInterval(async () => {
+    if (!pendingApply) return;
+    try {
+      const p = await api("progress/" + item.id);
+      if (!pendingApply) return;
+      const t = L();
+      if (p.stage === "downloading") {
+        const sp = formatSpeed(p.speed_bps);
+        const slow = p.speed_bps > 0 && p.speed_bps < 160 * 1024 && (Date.now() - startedAt) > 4000 ? t.slowProxyHint : "";
+        if (p.total > 0) {
+          $("apply").lastElementChild.textContent = p.percent + "%" + (sp ? " · " + sp : "");
+          toast((lang === "en" ? "Downloading " : "正在下载原图 ") + formatBytes(p.downloaded) + " / " + formatBytes(p.total) + " (" + p.percent + "%" + (sp ? " · " + sp : "") + ")" + slow, true);
+        } else if (p.downloaded > 0) {
+          $("apply").lastElementChild.textContent = formatBytes(p.downloaded);
+          toast((lang === "en" ? "Downloading " : "正在下载原图 ") + formatBytes(p.downloaded) + (sp ? " (" + sp + ")" : "") + slow, true);
+        } else {
+          $("apply").lastElementChild.textContent = t.stConnect;
+        }
+      } else if (p.stage === "slicing") {
+        $("apply").lastElementChild.textContent = t.stSlicing;
+        toast((lang === "en" ? "Slicing lossless tiles: " : "正在极速无损切片：") + item.title, true);
+      } else if (p.stage === "applying") {
+        $("apply").lastElementChild.textContent = t.stApplying;
+        toast((lang === "en" ? "Applying to desktop: " : "正在应用到桌面：") + item.title, true);
+      }
+    } catch {}
+  }, 350);
   try {
-    await api("apply",{id:item.id,crop:{...crop},monitors:topology.monitors});
-    $("undo").disabled=false; toast("已应用到 "+topology.monitors.length+" 台显示器：" + item.title);
-  } catch(e) { setupTopology(await api("topology")); throw e; }
-  finally { pendingApply=false; $("apply").lastElementChild.textContent="一键上屏"; showSelection(); }
+    await api("apply", {id: item.id, crop: {...crop}, monitors: topology.monitors});
+    item.cached = true;
+    calPatternActive = false;
+    updateAlignHint();
+    $("undo").disabled = false;
+    toast(L().tApplied(topology.monitors.length, item.title));
+  } catch (e) {
+    setupTopology(await api("topology"));
+    throw e;
+  } finally {
+    clearInterval(poll);
+    pendingApply = false;
+    $("apply").lastElementChild.textContent = L().apply;
+    showSelection();
+  }
 }
 $("apply").onclick = act(()=>applyItem(selected));
 $("undo").onclick = act(async()=>{
@@ -608,11 +711,20 @@ $("zoom").oninput=()=>{crop.zoom=Number($("zoom").value);redraw();};
 $("zoom").onchange=saveCrop;
 $("mode-pan").onclick=()=>setAlignMode(false);
 $("mode-align").onclick=()=>setAlignMode(true);
+$("align-pattern").onclick=act(async()=>{
+  await saveQueue;
+  await api("calibration_pattern",{});
+  calPatternActive = true;
+  $("undo").disabled = false;
+  updateAlignHint();
+  toast(L().tCalPattern);
+});
 $("align-reset").onclick=act(async()=>{
   monitorOffsets={};
   const t = await api("calibration",{offsets:{}});
   setupTopology(t);
-  toast("已重置屏幕位置校准");
+  toast(L().tAlignReset);
+  scheduleLiveAlignSync();
 });
 const stage=$("stage");
 stage.onpointerdown=e=>{

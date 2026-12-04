@@ -5,7 +5,7 @@ import os
 import random
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeout, as_completed
+from concurrent.futures import Future, ThreadPoolExecutor, TimeoutError as FuturesTimeout, as_completed
 from datetime import date
 from pathlib import Path
 from urllib.error import HTTPError
@@ -62,30 +62,60 @@ SEED_TITLES = {"nature_lake_6k": "湖山之间", "nature_mist_valley_6k": "雾�
                "anime_sunset_6k": "暮色天际", "anime_suzume_door_8k": "旷野之门"}
 
 
-def fetch(url, limit, proxy="", timeout=8, retries=1):
+class DownloadCancelled(Exception):
+    """Raised when a speculative background download is superseded by a newer selection or apply."""
+
+
+def fetch(url, limit, proxy="", timeout=8, retries=1, cancel_event=None, progress_cb=None, response_holder=None):
     req = Request(url, headers={"User-Agent": "PrismSpan/1.0 (desktop wallpaper gallery)"})
     opener = build_opener(ProxyHandler({"http": proxy, "https": proxy})) if proxy else None
     last_err = None
     for attempt in range(max(1, retries)):
+        if cancel_event is not None and cancel_event.is_set():
+            raise DownloadCancelled("cancelled")
         try:
             cm = opener.open(req, timeout=timeout) if opener else urlopen(req, timeout=timeout)
-            with cm as response:
-                cl = response.headers.get("Content-Length") if response.headers else None
-                expected_len = int(cl) if (cl and cl.isdigit()) else 0
-                chunks = []
-                total = 0
-                while True:
-                    chunk = response.read(min(262144, limit + 1 - total))
-                    if not chunk:
-                        break
-                    chunks.append(chunk)
-                    total += len(chunk)
-                    if total > limit:
-                        raise ValueError("文件过大")
-                if expected_len and total < expected_len:
-                    raise OSError(f"Incomplete download ({total}/{expected_len} bytes)")
-                return b"".join(chunks)
+            if response_holder is not None:
+                response_holder[0] = cm
+            try:
+                with cm as response:
+                    cl = response.headers.get("Content-Length") if response.headers else None
+                    expected_len = int(cl) if (cl and cl.isdigit()) else 0
+                    if progress_cb is not None:
+                        progress_cb(0, expected_len)
+                    chunks = []
+                    total = 0
+                    last_report = time.monotonic()
+                    while True:
+                        if cancel_event is not None and cancel_event.is_set():
+                            raise DownloadCancelled("cancelled")
+                        chunk = response.read(min(65536, limit + 1 - total))
+                        if cancel_event is not None and cancel_event.is_set():
+                            raise DownloadCancelled("cancelled")
+                        if not chunk:
+                            break
+                        chunks.append(chunk)
+                        total += len(chunk)
+                        if total > limit:
+                            raise ValueError("文件过大")
+                        if progress_cb is not None:
+                            now = time.monotonic()
+                            if now - last_report >= 0.08 or (expected_len and total >= expected_len):
+                                progress_cb(total, expected_len)
+                                last_report = now
+                    if expected_len and total < expected_len:
+                        raise OSError(f"Incomplete download ({total}/{expected_len} bytes)")
+                    if progress_cb is not None:
+                        progress_cb(total, expected_len or total)
+                    return b"".join(chunks)
+            finally:
+                if response_holder is not None:
+                    response_holder[0] = None
+        except DownloadCancelled:
+            raise
         except OSError as exc:
+            if cancel_event is not None and cancel_event.is_set():
+                raise DownloadCancelled("cancelled") from exc
             last_err = exc
             if isinstance(exc, HTTPError) or attempt >= max(1, retries) - 1:
                 raise
@@ -138,7 +168,9 @@ def public(item, state):
     direct_hd = use_direct and not has_local and item.get("origin") in ("wikimedia", "nasa")
     stage = (item.get("stage_url") or item.get("thumb_url", "")) if direct_hd else ""
     return {**{k: item[k] for k in ("id", "title", "width", "height", "category", "origin")},
-            "available": item_available(item), "favorite": item["id"] in state["favorites"],
+            "available": item_available(item), "cached": has_local,
+            "file_size": int(item.get("file_size") or 0),
+            "favorite": item["id"] in state["favorites"],
             "crop": state["favorites"].get(item["id"]),
             "thumb_url": thumb, "stage_url": stage}
 
@@ -154,18 +186,62 @@ class Library:
         self._cooldowns = {}
         self._inflight = {}
         self._inflight_lock = threading.Lock()
-        self._prefetch_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="prefetch")
+        self._progress = {}
+        self._progress_lock = threading.Lock()
+        # Only 1 speculative background prefetch at a time so slow proxies are never saturated.
+        self._prefetch_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="prefetch")
         self.raw, self.previews = store.root / "raw", store.root / "previews"
         self.raw.mkdir(exist_ok=True)
         self.previews.mkdir(exist_ok=True)
         if seed_dir and Path(seed_dir).is_dir():
             self.seed(Path(seed_dir))
 
-    def request(self, url, limit, timeout=6, retries=1):
+    def request(self, url, limit, timeout=6, retries=1, cancel_event=None, progress_cb=None, response_holder=None):
         if self._custom_request is not None:
             return self._custom_request(url, limit)
         proxy = self.store.read()["settings"].get("proxy", "").strip()
-        return fetch(url, limit, proxy, timeout=timeout, retries=retries)
+        return fetch(url, limit, proxy, timeout=timeout, retries=retries,
+                     cancel_event=cancel_event, progress_cb=progress_cb, response_holder=response_holder)
+
+    def set_progress(self, key, stage, downloaded=0, total=0, speed_bps=0.0):
+        with self._progress_lock:
+            if stage == "idle":
+                self._progress.pop(key, None)
+            else:
+                self._progress[key] = {
+                    "stage": stage, "downloaded": int(downloaded), "total": int(total),
+                    "speed_bps": float(speed_bps), "updated_at": time.monotonic(),
+                }
+
+    def get_progress(self, key):
+        with self._progress_lock:
+            cur = self._progress.get(key)
+        if not cur:
+            return {"stage": "idle", "downloaded": 0, "total": 0, "percent": 0, "speed_bps": 0}
+        dl, tot = cur["downloaded"], cur["total"]
+        pct = min(99, int(dl * 100 / tot)) if tot > 0 else 0
+        if cur["stage"] in ("slicing", "applying", "done"):
+            pct = 100
+        return {"stage": cur["stage"], "downloaded": dl, "total": tot,
+                "percent": pct, "speed_bps": int(cur["speed_bps"])}
+
+    def cancel_prefetches(self, keep_key=None):
+        """Immediately abort all non-priority background downloads except keep_key."""
+        to_close = []
+        with self._inflight_lock:
+            for k, entry in list(self._inflight.items()):
+                if k == keep_key or entry["priority"]:
+                    continue
+                entry["cancel"].set()
+                entry["future"].cancel()
+                resp = entry["resp"][0]
+                if resp is not None:
+                    to_close.append(resp)
+        for resp in to_close:
+            try:
+                resp.close()
+            except Exception:
+                pass
 
     def seed(self, folder):
         known = self.store.read()["items"]
@@ -228,20 +304,25 @@ class Library:
             keys = (k for k in reversed(s["items"]) if s["items"][k]["origin"] in ("local", "seed"))
         return [public(s["items"][k], s) for k in keys if k in s["items"]]
 
-    def register_remote(self, rid, name, w, h, category, origin, remote_url, thumb_url="", dhash="", stage_url=""):
+    def register_remote(self, rid, name, w, h, category, origin, remote_url, thumb_url="", dhash="", stage_url="", file_size=0):
         key = hashlib.sha256(f"{origin}:{rid}".encode("utf-8")).hexdigest()
         with self.img_lock:
             existing = self.store.read()["items"].get(key)
             if existing and item_available(existing):
+                updates = {}
                 if dhash and not existing.get("dhash"):
+                    updates["dhash"] = dhash
+                if file_size and not existing.get("file_size"):
+                    updates["file_size"] = int(file_size)
+                if updates:
                     with self.store.edit() as s:
                         if key in s["items"]:
-                            s["items"][key]["dhash"] = dhash
+                            s["items"][key].update(updates)
                 return existing
             item = dict(id=key, title=name[:180], category=category, width=int(w), height=int(h),
                         path="", origin=origin, remote=rid, remote_url=remote_url,
                         thumb_url=thumb_url or remote_url, stage_url=stage_url or thumb_url or remote_url,
-                        dhash=dhash)
+                        dhash=dhash, file_size=int(file_size or 0))
             with self.store.edit() as s:
                 s["items"][key] = item
         return item
@@ -271,27 +352,50 @@ class Library:
         except Exception:
             return ""
 
-    def _download_raw(self, key, floor=(1, 1)):
+    def _download_raw(self, key, floor=(1, 1), cancel_event=None, resp_holder=None):
+        if cancel_event is not None and cancel_event.is_set():
+            raise DownloadCancelled("cancelled")
         item = self.store.read()["items"][key]
         if item.get("path") and Path(item["path"]).is_file():
             return Path(item["path"])
         url = item.get("remote_url", "")
         if not url:
             raise FileNotFoundError("原图已移动或删除")
+        est_size = int(item.get("file_size") or 0)
+        started = [0.0]
+
+        def on_progress(dl, tot):
+            now = time.monotonic()
+            if dl > 0 and started[0] == 0.0:
+                started[0] = now
+            elapsed = max(0.15, now - started[0]) if started[0] else 0.0
+            speed = (dl / elapsed) if (dl > 0 and elapsed > 0) else 0.0
+            self.set_progress(key, "downloading", dl, tot or est_size, speed)
+
+        self.set_progress(key, "downloading", 0, est_size, 0.0)
         last_err = None
-        for attempt in range(2):
-            data = self.request(url, MAX_BYTES, timeout=45, retries=2)
-            try:
-                (w, h), ext = inspect_image(io.BytesIO(data), decode=True)
-                break
-            except OSError as exc:
-                last_err = exc
-                if attempt == 1:
-                    raise
-                time.sleep(0.3)
-        else:
-            raise last_err
+        try:
+            for attempt in range(2):
+                if cancel_event is not None and cancel_event.is_set():
+                    raise DownloadCancelled("cancelled")
+                data = self.request(url, MAX_BYTES, timeout=15, retries=2,
+                                    cancel_event=cancel_event, progress_cb=on_progress,
+                                    response_holder=resp_holder)
+                try:
+                    (w, h), ext = inspect_image(io.BytesIO(data), decode=True)
+                    break
+                except OSError as exc:
+                    last_err = exc
+                    if attempt == 1 or (cancel_event is not None and cancel_event.is_set()):
+                        raise
+                    time.sleep(0.3)
+            else:
+                raise last_err
+        except BaseException:
+            self.set_progress(key, "idle")
+            raise
         if w < floor[0] or h < floor[1]:
+            self.set_progress(key, "idle")
             raise ValueError("原图小于画布分辨率")
         path = self.raw / (key + ext)
         with self.img_lock:
@@ -307,38 +411,77 @@ class Library:
                     s["items"][key]["path"] = str(path.resolve())
                     s["items"][key]["width"] = w
                     s["items"][key]["height"] = h
+                    s["items"][key]["file_size"] = len(data)
         return path
 
     def prefetch(self, key):
+        self.cancel_prefetches(keep_key=key)
         item = self.store.read()["items"].get(key)
         if not item or (item.get("path") and Path(item["path"]).is_file()) or not item.get("remote_url"):
             return False
         with self._inflight_lock:
             existing = self._inflight.get(key)
-            if existing and not existing.done():
+            if existing and not existing["future"].done() and not existing["cancel"].is_set():
                 return True
-            fut = self._prefetch_pool.submit(self._download_raw, key)
-            self._inflight[key] = fut
+            cancel_ev = threading.Event()
+            resp_holder = [None]
+            fut = self._prefetch_pool.submit(self._download_raw, key, (1, 1), cancel_ev, resp_holder)
+            entry = {"future": fut, "cancel": cancel_ev, "priority": False, "resp": resp_holder}
+            self._inflight[key] = entry
             fut.add_done_callback(lambda f, k=key: self._clear_inflight(k, f))
         return True
 
     def _clear_inflight(self, key, fut):
         with self._inflight_lock:
-            if self._inflight.get(key) is fut:
+            entry = self._inflight.get(key)
+            if entry and entry["future"] is fut:
                 self._inflight.pop(key, None)
 
-    def materialize(self, key, floor=(1, 1)):
+    def materialize(self, key, floor=(1, 1), priority=True):
         item = self.store.read()["items"][key]
         if item.get("path") and Path(item["path"]).is_file():
             return Path(item["path"])
         if self._custom_request is not None:
             return self._download_raw(key, floor)
+        # Cancel any competing speculative downloads so the active request gets 100% bandwidth.
+        self.cancel_prefetches(keep_key=key)
+        direct_fut = None
+        direct_cancel = None
+        direct_resp = None
         with self._inflight_lock:
-            fut = self._inflight.get(key)
-            if fut is None or fut.done():
-                fut = self._prefetch_pool.submit(self._download_raw, key)
-                self._inflight[key] = fut
+            entry = self._inflight.get(key)
+            if entry and not entry["future"].done() and not entry["cancel"].is_set():
+                if priority:
+                    entry["priority"] = True
+                fut = entry["future"]
+            elif priority:
+                # Run explicit apply directly on the caller thread so it NEVER queues behind prefetch_pool.
+                direct_fut = Future()
+                direct_cancel = threading.Event()
+                direct_resp = [None]
+                self._inflight[key] = {
+                    "future": direct_fut, "cancel": direct_cancel, "priority": True, "resp": direct_resp
+                }
+                fut = direct_fut
+            else:
+                cancel_ev = threading.Event()
+                resp_holder = [None]
+                fut = self._prefetch_pool.submit(self._download_raw, key, (1, 1), cancel_ev, resp_holder)
+                self._inflight[key] = {
+                    "future": fut, "cancel": cancel_ev, "priority": False, "resp": resp_holder
+                }
                 fut.add_done_callback(lambda f, k=key: self._clear_inflight(k, f))
+        if direct_fut is not None:
+            try:
+                path = self._download_raw(key, floor, direct_cancel, direct_resp)
+            except BaseException as exc:
+                direct_fut.set_exception(exc)
+                self._clear_inflight(key, direct_fut)
+                raise
+            else:
+                direct_fut.set_result(path)
+                self._clear_inflight(key, direct_fut)
+                return path
         path = fut.result()
         if floor != (1, 1):
             cur = self.store.read()["items"].get(key, {})
@@ -380,7 +523,7 @@ class Library:
             except Exception:
                 pass
         if not has_local:
-            local_path = str(self.materialize(key))
+            local_path = str(self.materialize(key, priority=False))
         with self.img_lock:
             if not path.exists():
                 with Image.open(local_path) as raw:
@@ -522,11 +665,14 @@ class Library:
                 raise ValueError("Invalid search response")
             def preferred(row):
                 if not isinstance(row, dict):
-                    return False
+                    return (False, False, 0)
                 try:
-                    return 4800 <= max(int(row["dimension_x"]), int(row["dimension_y"])) <= 9000
+                    sweet_res = 4800 <= max(int(row["dimension_x"]), int(row["dimension_y"])) <= 9000
+                    fsize = int(row.get("file_size") or 0)
+                    compact = fsize == 0 or fsize <= 6_500_000
+                    return (sweet_res, compact, -fsize)
                 except (KeyError, ValueError, TypeError):
-                    return False
+                    return (False, False, 0)
             for row in sorted(rows[:24], key=preferred, reverse=True):
                 if time.monotonic() >= deadline or added >= quota:
                     break
@@ -535,6 +681,7 @@ class Library:
                 try:
                     rid, url = row["id"], row["path"]
                     dx, dy = int(row["dimension_x"]), int(row["dimension_y"])
+                    fsize = int(row.get("file_size") or 0)
                     if (not isinstance(rid, str) or rid in seen_remote or not isinstance(url, str)
                             or urlsplit(url).scheme != "https" or urlsplit(url).hostname != "w.wallhaven.cc"
                             or dx < floor[0] or dy < floor[1]
@@ -543,7 +690,8 @@ class Library:
                     thumbs = row.get("thumbs") if isinstance(row.get("thumbs"), dict) else {}
                     stage_thumb = thumbs.get("original") or thumbs.get("large") or thumbs.get("small") or url
                     grid_thumb = (thumbs.get("large") or stage_thumb) if dx >= dy else stage_thumb
-                    item = self.register_remote(rid, f"{LABELS[category]} · {rid}", dx, dy, category, "wallhaven", url, grid_thumb, stage_url=stage_thumb)
+                    item = self.register_remote(rid, f"{LABELS[category]} · {rid}", dx, dy, category, "wallhaven",
+                                                url, grid_thumb, stage_url=stage_thumb, file_size=fsize)
                     seen_remote.add(rid)
                     if item["id"] not in blocked:
                         added += 1
@@ -729,6 +877,7 @@ class Library:
                     try:
                         rid, url = row["id"], row["path"]
                         dx, dy = int(row["dimension_x"]), int(row["dimension_y"])
+                        fsize = int(row.get("file_size") or 0)
                         if (not isinstance(rid, str) or not isinstance(url, str)
                                 or urlsplit(url).scheme != "https" or urlsplit(url).hostname != "w.wallhaven.cc"
                                 or dx < atleast_w or dy < atleast_h
@@ -740,7 +889,8 @@ class Library:
                         wh_cat = str(row.get("category") or "general")
                         cat = category if category in WEIGHTS else (wh_cat if wh_cat in LABELS else "general")
                         title = f"Wallhaven · {rid}"
-                        item = self.register_remote(rid, title, dx, dy, cat, "wallhaven", url, grid_thumb, stage_url=stage_thumb)
+                        item = self.register_remote(rid, title, dx, dy, cat, "wallhaven",
+                                                    url, grid_thumb, stage_url=stage_thumb, file_size=fsize)
                         ids.append(item["id"])
                     except (ValueError, KeyError, TypeError):
                         continue

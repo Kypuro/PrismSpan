@@ -13,9 +13,9 @@ from urllib.parse import parse_qs, urlsplit
 from PIL import Image, UnidentifiedImageError
 
 from .processor import Processor
-from .sources import Library, MAX_BYTES, public
+from .sources import DownloadCancelled, Library, MAX_BYTES, public
 from .store import Store, WEIGHTS
-from .topology import Desktop, apply_monitor_offsets, bounds, clamp, clean_offsets, normalize_physical_layout
+from .topology import Desktop, apply_monitor_offsets, bounds, clamp, clean_offsets, effective_offsets, normalize_physical_layout
 
 
 WEB = (Path(sys._MEIPASS) / "prismspan" / "web") if getattr(sys, "frozen", False) else Path(__file__).with_name("web")
@@ -48,13 +48,15 @@ class App:
         with self.desktop() as desktop:
             native_monitors = desktop.monitors()
         settings = self.store.read()["settings"]
-        offsets = clean_offsets(settings.get("offsets"))
         ppi_align = settings.get("ppi_align", True)
         base_monitors, ppi_map = normalize_physical_layout(native_monitors) if ppi_align else (list(native_monitors), {})
+        ppi_scaled = base_monitors != list(native_monitors)
+        offsets = effective_offsets(settings, ppi_scaled)
         monitors = apply_monitor_offsets(base_monitors, offsets)
         l, t, r, b = bounds(monitors)
         return {"monitors": [vars(m) for m in monitors], "raw_monitors": [vars(m) for m in base_monitors],
                 "native_monitors": [vars(m) for m in native_monitors], "ppi": ppi_map, "ppi_align": ppi_align,
+                "ppi_scaled": ppi_scaled,
                 "offsets": offsets, "left": l, "top": t, "width": r-l, "height": b-t}
 
     def daily(self, refresh=False):
@@ -81,11 +83,15 @@ class App:
 
     def update_settings(self, body):
         with self.store.edit() as s:
+            old_ppi = s["settings"].get("ppi_align", True)
             for k in ("rotate", "startup", "ppi_align"):
                 if k in body:
                     if type(body[k]) is not bool:
                         raise ValueError("Invalid switch")
                     s["settings"][k] = body[k]
+            if "ppi_align" in body and body["ppi_align"] != old_ppi:
+                s["settings"]["offsets"] = {}
+                s["settings"]["offsets_space"] = "ppi" if body["ppi_align"] else "raw"
             if "source" in body:
                 if body["source"] not in ("daily", "favorites"):
                     raise ValueError("Invalid rotation source")
@@ -121,8 +127,14 @@ class App:
         return item["title"]
 
     def apply(self, key, crop, expected=None):
-        path = self.library.materialize(key)
-        return self.processor.apply_wallpaper(str(path), crop, expected, key)
+        try:
+            path = self.library.materialize(key, priority=True)
+            return self.processor.apply_wallpaper(
+                str(path), crop, expected, key,
+                progress_cb=lambda stage: self.library.set_progress(key, stage),
+            )
+        finally:
+            self.library.set_progress(key, "idle")
 
     def command(self, action, body):
         if action == "refresh":
@@ -149,9 +161,17 @@ class App:
             self.processor.undo()
         elif action == "calibration":
             cleaned = clean_offsets(body.get("offsets", {}))
+            with self.desktop() as desktop:
+                native_monitors = desktop.monitors()
             with self.store.edit() as s:
+                ppi_align = s["settings"].get("ppi_align", True)
+                base_monitors = normalize_physical_layout(native_monitors)[0] if ppi_align else list(native_monitors)
+                ppi_scaled = base_monitors != list(native_monitors)
                 s["settings"]["offsets"] = cleaned
+                s["settings"]["offsets_space"] = "ppi" if ppi_scaled else "raw"
             return self.topology()
+        elif action == "calibration_pattern":
+            return self.processor.apply_calibration_pattern()
         elif action == "cleanup":
             self.library.clear_cache()
             self.processor.clear_unused_slices()
@@ -230,6 +250,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(getattr(app, path[5:])())
             if path in ("/api/favorites", "/api/local"):
                 return self.reply({"items": app.library.listing(path[5:])})
+            if path.startswith("/api/progress/"):
+                key = path.split("/", 3)[3]
+                return self.reply(app.library.get_progress(key))
             if path.startswith(("/api/thumbnail/", "/api/image/", "/api/original/")):
                 _, _, kind, key = path.split("/")
                 if kind == "original":
@@ -238,6 +261,8 @@ class Handler(BaseHTTPRequestHandler):
             raise KeyError(path)
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             pass
+        except DownloadCancelled:
+            self.headers_for(204, "text/plain; charset=utf-8", 0)
         except (KeyError, FileNotFoundError):
             self.reply({"error": "作品或文件不存在，可能已被移动"}, 404)
         except (ValueError, TypeError, UnidentifiedImageError, Image.DecompressionBombError) as exc:
@@ -266,7 +291,7 @@ class GalleryHTTPServer(ThreadingHTTPServer):
 
     def get_request(self):
         sock, address = super().get_request()
-        sock.settimeout(60)
+        sock.settimeout(180)
         return sock, address
 
 

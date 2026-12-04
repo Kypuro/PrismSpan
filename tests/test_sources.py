@@ -122,3 +122,28 @@ def test_cleanup_keeps_pinned_sources_and_promoted_local_imports(store, make_ima
     assert all(Path(i["path"]).exists() for i in generated[:3])
     assert not Path(generated[3]["path"]).exists()
     assert not list(lib.previews.iterdir())
+
+
+def test_cancel_prefetches_and_wallhaven_prefers_compact_highres(store, make_image):
+    import threading
+    from prismspan.sources import DownloadCancelled, fetch
+
+    ev = threading.Event()
+    ev.set()
+    with pytest.raises(DownloadCancelled):
+        fetch("https://example.invalid/x.jpg", 1024, cancel_event=ev)
+
+    def request(url, limit):
+        if "wallhaven.cc/api/v1/search?" in url:
+            return json.dumps({"data": [
+                {"id": "huge", "path": "https://w.wallhaven.cc/full/huge.png", "dimension_x": 6000, "dimension_y": 3375, "file_size": 15_000_000},
+                {"id": "fast", "path": "https://w.wallhaven.cc/full/fast.jpg", "dimension_x": 6000, "dimension_y": 3375, "file_size": 2_400_000},
+            ]}).encode()
+        return b"{}"
+
+    lib = Library(store, request=request)
+    seen = set()
+    added, err = lib._fetch_wallhaven("nature", (32, 24), 1, seen, set(), 1e18)
+    assert added == 1 and not err
+    items = list(store.read()["items"].values())
+    assert len(items) == 1 and items[0]["remote"] == "fast" and items[0]["file_size"] == 2_400_000

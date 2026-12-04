@@ -107,3 +107,24 @@ def test_normalize_physical_layout_mixed_ppi():
     # Matched PPI monitors stay unchanged
     same, _ = normalize_physical_layout([sac, boe], {"sac": 109.0, "boe": 109.0})
     assert same == [sac, boe]
+
+    # Top-aligned and bottom-aligned mixed-PPI monitors stay exact after PPI scaling
+    boe_top = Monitor("boe", 2560, 0, 4160, 2560)
+    norm_top, _ = normalize_physical_layout([boe_top, sac], {"sac": 122.5, "boe": 196.0})
+    assert {m.id: m for m in norm_top}["boe"].top == 0
+    boe_bot = Monitor("boe", 2560, -1120, 4160, 1440)
+    norm_bot, _ = normalize_physical_layout([boe_bot, sac], {"sac": 122.5, "boe": 196.0})
+    assert {m.id: m for m in norm_bot}["boe"].bottom == 1440
+
+
+def test_effective_offsets_space_migration():
+    from prismspan.topology import effective_offsets
+
+    legacy = {"offsets": {"m1": {"dx": 0, "dy": 184}}}
+    # Pre-PPI raw offsets are ignored once mixed-PPI scaling is active, but kept on matched-PPI setups
+    assert effective_offsets(legacy, ppi_scaled=True) == {}
+    assert effective_offsets(legacy, ppi_scaled=False) == {"m1": {"dx": 0, "dy": 184}}
+    # Explicit offsets_space must match current mode
+    ppi_saved = {"offsets": {"m1": {"dx": 12, "dy": -8}}, "offsets_space": "ppi"}
+    assert effective_offsets(ppi_saved, ppi_scaled=True) == {"m1": {"dx": 12, "dy": -8}}
+    assert effective_offsets(ppi_saved, ppi_scaled=False) == {}

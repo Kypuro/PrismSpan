@@ -134,3 +134,20 @@ def test_spotlight_or_solid_color_snapshot_does_not_block_apply(proc, desktop, t
     res = proc.apply_wallpaper(path)
     assert res["sharpness"] in ("ultra", "good", "warning")
     assert desktop.pos == 4 and all(Path(p).is_file() for p in desktop.paths.values())
+
+
+def test_calibration_pattern_native_tiles_and_single_undo_entry(proc, desktop, store):
+    original = desktop.paths.copy()
+    assert proc.apply_calibration_pattern() == {"ok": True}
+    first_paths = desktop.paths.copy()
+    assert len(store.read()["history"]) == 1
+    for m in desktop.screens:
+        p = Path(first_paths[m.id])
+        assert (p.parent / ".calibration").is_file()
+        with Image.open(p) as tile:
+            assert tile.size == m.size
+    # Re-applying calibration pattern repeatedly must NOT pollute undo history
+    assert proc.apply_calibration_pattern() == {"ok": True}
+    assert len(store.read()["history"]) == 1
+    proc.undo()
+    assert desktop.paths == original and not store.read()["history"]

@@ -30,6 +30,7 @@ def valid_state(s):
     if (any(type(settings.get(k)) is not type(v) for k, v in model["settings"].items())
             or settings["source"] not in ("daily", "favorites")
             or ("offsets" in settings and not isinstance(settings["offsets"], dict))
+            or ("offsets_space" in settings and settings["offsets_space"] not in ("ppi", "raw"))
             or ("proxy" in settings and not isinstance(settings["proxy"], str))
             or ("orientation" in settings and settings["orientation"] not in ("auto", "landscape", "portrait", "all"))
             or any(type(s["weights"].get(c)) not in (int,float) or not 0 <= s["weights"][c] <= 1 for c in CORE_WEIGHTS)

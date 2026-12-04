@@ -124,24 +124,39 @@ def normalize_physical_layout(monitors, ppi_map=None):
             nb_raw = raw_by_id[nb_id]
             nb_new = placed[nb_id]
             mw, mh, mf = scaled_size(m)
-            nb_cx, nb_cy = (nb_raw.left + nb_raw.right) / 2.0, (nb_raw.top + nb_raw.bottom) / 2.0
-            m_cx, m_cy = (m.left + m.right) / 2.0, (m.top + m.bottom) / 2.0
-            nb_new_cx, nb_new_cy = (nb_new.left + nb_new.right) / 2.0, (nb_new.top + nb_new.bottom) / 2.0
+            nb_f = min_ppi / ppis[nb_id]
+            avg_f = (nb_f + mf) / 2.0
+
+            def align_axis(m_s, m_len, nb_s, nb_len, nb_ns, nb_nlen, m_nlen):
+                # Map top/center/bottom alignment proportionally when raw lengths differ,
+                # so top-aligned, center-aligned, and bottom-aligned screens stay exact after PPI scaling.
+                if abs(nb_len - m_len) >= 40:
+                    t = (m_s - nb_s) / (nb_len - m_len)
+                    if 0.0 <= t <= 1.0:
+                        return int(round(nb_ns + t * (nb_nlen - m_nlen)))
+                    if (m_s >= nb_s and m_len >= nb_len) or (m_s <= nb_s and m_len <= nb_len):
+                        return int(round(nb_ns + (m_s - nb_s) * nb_f))
+                    return int(round((nb_ns + nb_nlen) - m_nlen - ((nb_s + nb_len) - (m_s + m_len)) * nb_f))
+                nb_c = nb_s + nb_len / 2.0
+                m_c = m_s + m_len / 2.0
+                nb_nc = nb_ns + nb_nlen / 2.0
+                return int(round(nb_nc + (m_c - nb_c) * avg_f - m_nlen / 2.0))
+
             if relation == "right":
                 nl = nb_new.right
-                nt = int(round(nb_new_cy + (m_cy - nb_cy) * mf - mh / 2.0))
+                nt = align_axis(m.top, m.size[1], nb_raw.top, nb_raw.size[1], nb_new.top, nb_new.size[1], mh)
             elif relation == "left":
                 nl = nb_new.left - mw
-                nt = int(round(nb_new_cy + (m_cy - nb_cy) * mf - mh / 2.0))
+                nt = align_axis(m.top, m.size[1], nb_raw.top, nb_raw.size[1], nb_new.top, nb_new.size[1], mh)
             elif relation == "bottom":
                 nt = nb_new.bottom
-                nl = int(round(nb_new_cx + (m_cx - nb_cx) * mf - mw / 2.0))
+                nl = align_axis(m.left, m.size[0], nb_raw.left, nb_raw.size[0], nb_new.left, nb_new.size[0], mw)
             elif relation == "top":
                 nt = nb_new.top - mh
-                nl = int(round(nb_new_cx + (m_cx - nb_cx) * mf - mw / 2.0))
+                nl = align_axis(m.left, m.size[0], nb_raw.left, nb_raw.size[0], nb_new.left, nb_new.size[0], mw)
             else:
-                nl = int(round(nb_new_cx + (m_cx - nb_cx) * mf - mw / 2.0))
-                nt = int(round(nb_new_cy + (m_cy - nb_cy) * mf - mh / 2.0))
+                nl = align_axis(m.left, m.size[0], nb_raw.left, nb_raw.size[0], nb_new.left, nb_new.size[0], mw)
+                nt = align_axis(m.top, m.size[1], nb_raw.top, nb_raw.size[1], nb_new.top, nb_new.size[1], mh)
             placed[m.id] = Monitor(m.id, nl, nt, nl + mw, nt + mh)
             remaining.remove(m)
             progressed = True
@@ -179,6 +194,18 @@ def clean_offsets(offsets):
         if dx or dy:
             result[key] = {"dx": dx, "dy": dy}
     return result
+
+
+def effective_offsets(settings, ppi_scaled=False):
+    """Return calibration offsets valid for the active coordinate space (raw vs PPI-normalized)."""
+    space = settings.get("offsets_space")
+    expected = "ppi" if ppi_scaled else "raw"
+    # Pre-v1.0.8 offsets had no offsets_space (saved in raw pixel space); discard when PPI scaling is active.
+    if space is None and ppi_scaled:
+        return {}
+    if space is not None and space != expected:
+        return {}
+    return clean_offsets(settings.get("offsets"))
 
 
 def apply_monitor_offsets(monitors, offsets=None):
