@@ -302,25 +302,34 @@ function showSelection() {
   $("favorite").title = i?.favorite ? t.favDel : t.favAdd;
   $("favorite").setAttribute("aria-label", $("favorite").title);
   const thumbUrl = available ? thumbSrc(i) : "";
-  const fullUrl = available ? (i.stage_url || i.thumb_url || ("/api/image/" + i.id)) : "";
-  for (const img of $("stage").querySelectorAll("img")) {
+  const fullUrl = available ? (i.stage_url || ("/api/image/" + i.id)) : "";
+  const stageImgs = [...$("stage").querySelectorAll("img")];
+  let needUpgrade = false;
+  for (const img of stageImgs) {
     if (available) {
       if (img.dataset.loadedId !== i.id) {
         img.referrerPolicy = "no-referrer";
         img.src = thumbUrl;
-        if (fullUrl !== thumbUrl) {
-          const hi = new Image();
-          hi.onload = () => { if (selected?.id === i.id) { img.src = fullUrl; img.dataset.loadedId = i.id; } };
-          hi.src = fullUrl;
-        } else {
-          img.dataset.loadedId = i.id;
-        }
+        if (fullUrl !== thumbUrl) needUpgrade = true;
+        else img.dataset.loadedId = i.id;
       }
     } else {
       img.removeAttribute("src");
       delete img.dataset.loadedId;
     }
     img.hidden = !available;
+  }
+  if (available && needUpgrade) {
+    const hi = new Image();
+    hi.referrerPolicy = "no-referrer";
+    hi.onload = () => {
+      if (selected?.id !== i.id) return;
+      for (const img of $("stage").querySelectorAll("img")) {
+        img.src = fullUrl;
+        img.dataset.loadedId = i.id;
+      }
+    };
+    hi.src = fullUrl;
   }
   $("stage-empty").hidden = available;
   $("stage-empty").textContent = i ? t.missingRaw : t.stageEmpty;

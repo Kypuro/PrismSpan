@@ -133,7 +133,10 @@ def public(item, state):
     use_direct = not state.get("settings", {}).get("proxy", "").strip()
     has_local = bool(item.get("path") and Path(item["path"]).is_file())
     thumb = item.get("thumb_url", "") if (use_direct and not has_local) else ""
-    stage = (item.get("stage_url") or item.get("thumb_url", "")) if (use_direct and not has_local) else ""
+    # Wallhaven thumbs.* are only 300px wide; use /api/image/<id> (2160px crisp stage preview)
+    # for Wallhaven, while keeping direct 1280px+ stage_url for Wikimedia/NASA.
+    direct_hd = use_direct and not has_local and item.get("origin") in ("wikimedia", "nasa")
+    stage = (item.get("stage_url") or item.get("thumb_url", "")) if direct_hd else ""
     return {**{k: item[k] for k in ("id", "title", "width", "height", "category", "origin")},
             "available": item_available(item), "favorite": item["id"] in state["favorites"],
             "crop": state["favorites"].get(item["id"]),
@@ -328,21 +331,20 @@ class Library:
         item = self.store.read()["items"][key]
         if item.get("path") and Path(item["path"]).is_file():
             return Path(item["path"])
+        if self._custom_request is not None:
+            return self._download_raw(key, floor)
         with self._inflight_lock:
             fut = self._inflight.get(key)
-        if fut is not None:
-            try:
-                path = fut.result()
-                if floor != (1, 1):
-                    cur = self.store.read()["items"].get(key, {})
-                    if cur.get("width", 0) < floor[0] or cur.get("height", 0) < floor[1]:
-                        raise ValueError("原图小于画布分辨率")
-                return path
-            except ValueError:
-                raise
-            except Exception:
-                pass
-        return self._download_raw(key, floor)
+            if fut is None or fut.done():
+                fut = self._prefetch_pool.submit(self._download_raw, key)
+                self._inflight[key] = fut
+                fut.add_done_callback(lambda f, k=key: self._clear_inflight(k, f))
+        path = fut.result()
+        if floor != (1, 1):
+            cur = self.store.read()["items"].get(key, {})
+            if cur.get("width", 0) < floor[0] or cur.get("height", 0) < floor[1]:
+                raise ValueError("原图小于画布分辨率")
+        return path
 
     def preview(self, key, small):
         item = self.store.read()["items"][key]
@@ -351,10 +353,12 @@ class Library:
             return path
         local_path = item.get("path", "")
         has_local = bool(local_path) and Path(local_path).is_file()
-        if not has_local and item.get("thumb_url"):
-            # For remote items, never block gallery/stage preview by downloading a 25MB 8K raw file;
-            # use the fast ~40KB-180KB remote preview/thumbnail until the user clicks "一键上屏".
-            preview_url = item["thumb_url"]
+        # Use lightweight remote thumbnail for gallery grid (small=True), or for Wikimedia/NASA stage previews
+        # which already provide 1280px+ HD thumbnails. For Wallhaven stage previews (small=False), materialize
+        # the full original (sharing in-flight prefetch) so the Viewport Studio is razor-sharp 2160px.
+        use_remote_thumb = not has_local and item.get("thumb_url") and (small or item.get("origin") in ("wikimedia", "nasa"))
+        if use_remote_thumb:
+            preview_url = item["thumb_url"] if small else (item.get("stage_url") or item["thumb_url"])
             try:
                 data = self.request(preview_url, 6 * 1024 * 1024)
                 with self.img_lock:
