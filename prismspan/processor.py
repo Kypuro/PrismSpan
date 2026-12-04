@@ -70,8 +70,18 @@ class Processor:
                     if isinstance(desktop, Desktop):
                         ensure_lossless_wallpaper_quality()
                     desktop.set_position(4)  # DWPOS_FILL
+                    primary_slice = str((folder / "0.png").resolve())
+                    active_ids = {m.id for m in monitors}
                     for n, m in enumerate(monitors):
                         desktop.set_wallpaper(m.id, str((folder / f"{n}.png").resolve()))
+                    # Also sync remembered/disconnected virtual displays (e.g. remote desktop IDD like UU Remote)
+                    if hasattr(desktop, "all_monitor_ids"):
+                        for mid in desktop.all_monitor_ids():
+                            if mid and mid not in active_ids:
+                                try:
+                                    desktop.set_wallpaper(mid, primary_slice)
+                                except OSError:
+                                    pass
                     if item_id is not None:
                         with self.store.edit() as s:
                             s["settings"]["last_item"] = item_id

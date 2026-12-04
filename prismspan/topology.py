@@ -139,6 +139,11 @@ class Desktop:
         finally:
             self.ole.CoTaskMemFree(out)
 
+    def all_monitor_ids(self):
+        count = C.c_uint()
+        self._call(6, (C.POINTER(C.c_uint),), C.byref(count))
+        return [self._string(5, C.c_uint, n) for n in range(count.value)]
+
     def monitors(self):
         count = C.c_uint()
         self._call(6, (C.POINTER(C.c_uint),), C.byref(count))
