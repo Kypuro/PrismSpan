@@ -66,7 +66,7 @@ class Processor:
         self.lock = Lock()
         self.slices = store.root / "slices"
 
-    def _apply_slices(self, desktop, raw_monitors, monitors, folder, item_id=None, record_history=True):
+    def _apply_slices(self, desktop, raw_monitors, monitors, folder, item_id=None, record_history=True, crop=None):
         before = snapshot(desktop, raw_monitors)
         already_cal = any(p and (Path(p).parent / ".calibration").is_file() for p in before["paths"].values())
         push_hist = record_history and not already_cal
@@ -151,6 +151,7 @@ class Processor:
             if item_id is not None:
                 with self.store.edit() as s:
                     s["settings"]["last_item"] = item_id
+                self.store.record_applied(item_id, crop)
         except Exception:
             restore(desktop, before)
             if push_hist:
@@ -205,7 +206,7 @@ class Processor:
                         render_tile(0, monitors[0])
                 if progress_cb:
                     progress_cb("applying")
-                self._apply_slices(desktop, raw_monitors, monitors, folder, item_id=item_id, record_history=True)
+                self._apply_slices(desktop, raw_monitors, monitors, folder, item_id=item_id, record_history=True, crop=crop)
                 keep = True
                 if progress_cb:
                     progress_cb("done")

@@ -341,7 +341,7 @@ class Desktop:
         self._call(10, (C.c_int,), value)
 
     def enable(self, enabled=True):
-        self._call(15, (W.BOOL,), 1 if enabled else 0)
+        self._call(18, (W.BOOL,), 1 if enabled else 0)
 
     def __exit__(self, *_):
         C.WINFUNCTYPE(C.c_ulong, C.c_void_p)(self.table[2])(self.ptr)

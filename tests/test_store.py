@@ -80,3 +80,26 @@ def test_concurrent_edits_and_history_limit(store):
     assert len(result["history"]) == 10
     assert len({x["paths"]["display"] for x in result["history"]}) == 10
     assert Store(store.root).read() == result
+
+
+def test_applied_history_migration_dedup_and_remove(tmp_path):
+    legacy = defaults()
+    legacy.pop("applied")
+    legacy["items"]["a"] = {"id":"a","category":"nature","path":"a.jpg","title":"A","origin":"wallhaven","width":4000,"height":2500}
+    legacy["items"]["b"] = {"id":"b","category":"anime","path":"b.jpg","title":"B","origin":"wallhaven","width":4000,"height":2500}
+    legacy["settings"]["last_item"] = "a"
+    (tmp_path / "store.json").write_text(json.dumps(legacy), encoding="utf-8")
+
+    st = Store(tmp_path)
+    assert not list(tmp_path.glob("store.corrupt-*.json"))
+    assert [e["id"] for e in st.read()["applied"]] == ["a"]
+
+    st.record_applied("b", {"offset_x": 0.25, "zoom": 1.4}, applied_at=1000)
+    st.record_applied("a", {"offset_y": -0.5, "zoom": 1.2}, applied_at=2000)
+    applied = Store(tmp_path).read()["applied"]
+    assert [e["id"] for e in applied] == ["a", "b"]
+    assert applied[0]["crop"] == {"offset_x": 0.0, "offset_y": -0.5, "zoom": 1.2}
+    assert applied[1]["applied_at"] == 1000
+
+    st.remove_applied("a")
+    assert [e["id"] for e in Store(tmp_path).read()["applied"]] == ["b"]

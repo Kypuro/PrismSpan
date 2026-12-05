@@ -16,7 +16,7 @@ CORE_WEIGHTS = ("nature", "pattern", "anime")
 
 
 def defaults():
-    return {"version": 1, "items": {}, "favorites": {}, "dismissed": [], "daily": {},
+    return {"version": 1, "items": {}, "favorites": {}, "applied": [], "dismissed": [], "daily": {},
             "history": [], "weights": WEIGHTS.copy(),
             "settings": {"rotate": False, "source": "daily", "startup": False, "last_rotation": ""}}
 
@@ -24,11 +24,11 @@ def defaults():
 def valid_state(s):
     model = defaults()
     if (not isinstance(s, dict) or s.get("version") != 1
-            or any(type(s.get(k)) is not type(v) for k, v in model.items())):
+            or any(type(s.get(k)) is not type(v) for k, v in model.items() if k != "applied")):
         return False
     settings = s["settings"]
     if (any(type(settings.get(k)) is not type(v) for k, v in model["settings"].items())
-            or settings["source"] not in ("daily", "favorites")
+            or settings["source"] not in ("daily", "favorites", "applied")
             or ("offsets" in settings and not isinstance(settings["offsets"], dict))
             or ("offsets_space" in settings and settings["offsets_space"] not in ("ppi", "raw"))
             or ("proxy" in settings and not isinstance(settings["proxy"], str))
@@ -45,6 +45,16 @@ def valid_state(s):
         for key, crop in s["favorites"].items():
             if key not in s["items"] or crop != crop_params(**crop):
                 return False
+        if "applied" in s:
+            if not isinstance(s["applied"], list):
+                return False
+            for entry in s["applied"]:
+                if (not isinstance(entry, dict) or not isinstance(entry.get("id"), str)
+                        or type(entry.get("applied_at")) not in (int, float)):
+                    return False
+                if "crop" in entry and entry["crop"] is not None:
+                    if not isinstance(entry["crop"], dict) or entry["crop"] != crop_params(**entry["crop"]):
+                        return False
     except (TypeError, ValueError):
         return False
     return (all(isinstance(k,str) for k in s["dismissed"])
@@ -69,6 +79,14 @@ class Store:
                     raise ValueError("Unknown store format")
                 for k, v in WEIGHTS.items():
                     data["weights"].setdefault(k, v)
+                data.setdefault("applied", [])
+                last_item = data["settings"].get("last_item")
+                if not data["applied"] and last_item and last_item in data["items"]:
+                    data["applied"] = [{
+                        "id": last_item,
+                        "applied_at": int(time.time()),
+                        "crop": data["favorites"].get(last_item) or crop_params(),
+                    }]
                 self._data = data
                 return
             except (UnicodeError, ValueError):
@@ -133,3 +151,19 @@ class Store:
     def push_history(self, snap):
         with self.edit() as s:
             s["history"] = (s["history"] + [snap])[-10:]
+
+    def record_applied(self, key, crop=None, applied_at=None):
+        with self.edit() as s:
+            if key not in s["items"]:
+                return
+            entry = {
+                "id": key,
+                "applied_at": int(time.time() if applied_at is None else applied_at),
+                "crop": crop_params(**(crop or {})),
+            }
+            existing = [e for e in s.get("applied", []) if isinstance(e, dict) and e.get("id") != key]
+            s["applied"] = [entry, *existing][:120]
+
+    def remove_applied(self, key):
+        with self.edit() as s:
+            s["applied"] = [e for e in s.get("applied", []) if isinstance(e, dict) and e.get("id") != key]

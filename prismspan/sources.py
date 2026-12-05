@@ -167,11 +167,17 @@ def public(item, state):
     # for Wallhaven, while keeping direct 1280px+ stage_url for Wikimedia/NASA.
     direct_hd = use_direct and not has_local and item.get("origin") in ("wikimedia", "nasa")
     stage = (item.get("stage_url") or item.get("thumb_url", "")) if direct_hd else ""
+    applied_entry = next(
+        (e for e in state.get("applied", []) if isinstance(e, dict) and e.get("id") == item["id"]),
+        None,
+    )
+    crop = state["favorites"].get(item["id"]) or (applied_entry.get("crop") if applied_entry else None)
     return {**{k: item[k] for k in ("id", "title", "width", "height", "category", "origin")},
             "available": item_available(item), "cached": has_local,
             "file_size": int(item.get("file_size") or 0),
             "favorite": item["id"] in state["favorites"],
-            "crop": state["favorites"].get(item["id"]),
+            "crop": crop,
+            "applied_at": int(applied_entry.get("applied_at") or 0) if applied_entry else 0,
             "thumb_url": thumb, "stage_url": stage}
 
 
@@ -300,6 +306,8 @@ class Library:
         s = self.store.read()
         if collection == "favorites":
             keys = reversed(s["favorites"])
+        elif collection == "applied":
+            keys = [e["id"] for e in s.get("applied", []) if isinstance(e, dict) and e.get("id") in s["items"]]
         else:
             keys = (k for k in reversed(s["items"]) if s["items"][k]["origin"] in ("local", "seed"))
         return [public(s["items"][k], s) for k in keys if k in s["items"]]
@@ -977,7 +985,8 @@ class Library:
             for path in self.previews.glob("*.jpg"):
                 path.unlink(missing_ok=True)
             with self.store.edit() as s:
-                keep = set(s["favorites"]) | set(s["daily"].get("ids", [])) | {s["settings"].get("last_item")}
+                applied_ids = {e["id"] for e in s.get("applied", []) if isinstance(e, dict) and "id" in e}
+                keep = set(s["favorites"]) | applied_ids | set(s["daily"].get("ids", [])) | {s["settings"].get("last_item")}
                 for key, item in list(s["items"].items()):
                     path = Path(item["path"])
                     if (item["origin"] in ONLINE_ORIGINS and key not in keep and

@@ -2,7 +2,7 @@ const $ = id => document.getElementById(id);
 const I18N = {
   zh: {
     categories: {nature:"自然风光", pattern:"极简抽象", anime:"动漫插画", space:"星海宇宙", city:"城市建筑", art:"数字艺术", people:"人像摄影", general:"精选壁纸", local:"本地作品"},
-    views: {daily:"今日精选", discover:"探索发现", favorites:"我的收藏", local:"本地图库"},
+    views: {daily:"今日精选", discover:"探索发现", favorites:"我的收藏", applied:"已用历史", local:"本地图库"},
     origins: {seed:"本地精选", local:"本地导入", wallhaven:"Wallhaven", wikimedia:"Wikimedia", nasa:"NASA"},
     studio: "构图工作台", connected: n => n + " 台显示器已连接", detecting: "正在检测显示器",
     modePan: "移动画面", modeAlign: "校准屏幕", alignPattern: "标尺上屏", alignPatternOn: "标尺已上屏", alignReset: "重置校准",
@@ -16,7 +16,7 @@ const I18N = {
     noSelection: "未选择作品", stageEmpty: "尚未选择作品", missingRaw: "原图已移动或删除",
     all: "全部", searchPh: "搜索 5K+ 关键词，如 aurora / tokyo…", searchBtn: "搜索",
     loading: "正在为你精选高分辨率壁纸…", loadMore: "加载更多作品", loadingMore: "正在加载更多…", allLoaded: "已加载全部结果",
-    importBtn: "导入图片", dblHint: "双击直接上屏", quickApply: "直接上屏", favAdd: "收藏当前构图", favDel: "取消收藏", dismiss: "不再推荐",
+    importBtn: "导入图片", dblHint: "双击直接上屏", quickApply: "直接上屏", favAdd: "收藏当前构图", favDel: "取消收藏", dismiss: "不再推荐", removeApplied: "移出已用历史",
     refreshTip: "换一批精选", undoTip: "撤销上次壁纸", settingsTip: "设置",
     settingsTitle: "设置", secDesktop: "桌面", secWeights: "精选偏好", secNet: "网络", secStore: "存储",
     optOrient: "画面方向", optPpiAlign: "物理尺寸对齐 (PPI 补偿)", orientOpts: {auto:"自动适配屏幕", landscape:"仅横屏", portrait:"仅竖屏", all:"不限方向"},
@@ -25,18 +25,18 @@ const I18N = {
     proxySys: p => "已检测到系统代理：" + p + "（留空会自动使用）", proxyNone: "未检测到系统代理（留空为直连）",
     optCache: "未使用的在线原图与缓存", cleanup: "清理缓存", saveSettings: "保存设置",
     dropTitle: "导入本地壁纸", dropSub: "松开以加入图库",
-    empty: {daily:"暂无匹配当前画布的今日精选", discover:"暂未找到匹配的壁纸", favorites:"还没有收藏的构图", local:"本地图库为空"},
-    emptyAct: {favorites:"逛逛今日精选", discover:"重置筛选", other:"导入本地图片"},
+    empty: {daily:"暂无匹配当前画布的今日精选", discover:"暂未找到匹配的壁纸", favorites:"还没有收藏的构图", applied:"还没有应用过的壁纸", local:"本地图库为空"},
+    emptyAct: {favorites:"逛逛今日精选", applied:"逛逛今日精选", discover:"重置筛选", other:"导入本地图片"},
     discoverPrefix: "探索 · ",
-    tFavOn: "已收藏当前构图", tFavOff: "已取消收藏", tDismiss: "已从精选中隐藏",
+    tFavOn: "已收藏当前构图", tFavOff: "已取消收藏", tDismiss: "已从精选中隐藏", tRemoveApplied: "已移出已用历史",
     tApplying: t => "正在准备原图并上屏：" + t + "…", tApplied: (n, t) => "已应用到 " + n + " 台显示器：" + t,
     tUndo: "已恢复上次壁纸", tAlignReset: "已重置屏幕位置校准", tSaved: "设置已保存",
-    tCleaned: "缓存已清理，收藏与本地原图已保留", tAppended: n => "已追加 " + n + " 张新作品", tNoMore: "暂时没有更多新作品",
+    tCleaned: "缓存已清理，收藏、已用历史与本地原图已保留", tAppended: n => "已追加 " + n + " 张新作品", tNoMore: "暂时没有更多新作品",
     langToggle: "EN",
   },
   en: {
     categories: {nature:"Nature", pattern:"Minimal", anime:"Anime", space:"Space", city:"City", art:"Digital Art", people:"Portrait", general:"Featured", local:"Local"},
-    views: {daily:"Today's Picks", discover:"Discover", favorites:"Favorites", local:"Local"},
+    views: {daily:"Today's Picks", discover:"Discover", favorites:"Favorites", applied:"History", local:"Local"},
     origins: {seed:"Curated", local:"Local Import", wallhaven:"Wallhaven", wikimedia:"Wikimedia", nasa:"NASA"},
     studio: "Viewport Studio", connected: n => n + (n === 1 ? " Display Connected" : " Displays Connected"), detecting: "Detecting displays",
     modePan: "Pan Image", modeAlign: "Calibrate", alignPattern: "Test Grid", alignPatternOn: "Grid Live", alignReset: "Reset",
@@ -50,7 +50,7 @@ const I18N = {
     noSelection: "No Wallpaper Selected", stageEmpty: "Select a wallpaper", missingRaw: "Source image missing",
     all: "All", searchPh: "Search 5K+ keywords, e.g. aurora / tokyo…", searchBtn: "Search",
     loading: "Curating high-resolution wallpapers…", loadMore: "Load More", loadingMore: "Loading…", allLoaded: "All Results Loaded",
-    importBtn: "Import Images", dblHint: "Double-click to apply", quickApply: "Apply now", favAdd: "Save to Favorites", favDel: "Remove Favorite", dismiss: "Hide from picks",
+    importBtn: "Import Images", dblHint: "Double-click to apply", quickApply: "Apply now", favAdd: "Save to Favorites", favDel: "Remove Favorite", dismiss: "Hide from picks", removeApplied: "Remove from history",
     refreshTip: "Refresh picks", undoTip: "Undo last wallpaper", settingsTip: "Settings",
     settingsTitle: "Settings", secDesktop: "Desktop", secWeights: "Curated Weights", secNet: "Network", secStore: "Storage",
     optOrient: "Orientation Filter", optPpiAlign: "Physical Size Match (PPI)", orientOpts: {auto:"Auto-match Displays", landscape:"Landscape Only", portrait:"Portrait Only", all:"All Orientations"},
@@ -59,13 +59,13 @@ const I18N = {
     proxySys: p => "System proxy detected: " + p + " (used when empty)", proxyNone: "No system proxy detected (direct)",
     optCache: "Unused cached originals & thumbnails", cleanup: "Clear Cache", saveSettings: "Save Settings",
     dropTitle: "Import Local Wallpapers", dropSub: "Release to add to library",
-    empty: {daily:"No picks matching your display canvas", discover:"No matching wallpapers found", favorites:"No saved favorites yet", local:"Local library is empty"},
-    emptyAct: {favorites:"Browse Today's Picks", discover:"Reset Filters", other:"Import Local Images"},
+    empty: {daily:"No picks matching your display canvas", discover:"No matching wallpapers found", favorites:"No saved favorites yet", applied:"No applied wallpapers yet", local:"Local library is empty"},
+    emptyAct: {favorites:"Browse Today's Picks", applied:"Browse Today's Picks", discover:"Reset Filters", other:"Import Local Images"},
     discoverPrefix: "Discover · ",
-    tFavOn: "Saved to Favorites", tFavOff: "Removed from Favorites", tDismiss: "Hidden from picks",
+    tFavOn: "Saved to Favorites", tFavOff: "Removed from Favorites", tDismiss: "Hidden from picks", tRemoveApplied: "Removed from history",
     tApplying: t => "Preparing & applying: " + t + "…", tApplied: (n, t) => "Applied to " + n + " display(s): " + t,
     tUndo: "Restored previous wallpaper", tAlignReset: "Display calibration reset", tSaved: "Settings saved",
-    tCleaned: "Cache cleared (favorites & local files kept)", tAppended: n => "Loaded " + n + " more wallpapers", tNoMore: "No more wallpapers right now",
+    tCleaned: "Cache cleared (favorites, history & local files kept)", tAppended: n => "Loaded " + n + " more wallpapers", tNoMore: "No more wallpapers right now",
     langToggle: "中文",
   }
 };
@@ -111,6 +111,12 @@ function formatBytes(n) {
 function formatSpeed(bps) {
   if (!bps || bps <= 0) return "";
   return bps >= 1024 * 1024 ? (bps / (1024 * 1024)).toFixed(1) + " MB/s" : Math.round(bps / 1024) + " KB/s";
+}
+function formatAppliedTime(ts) {
+  if (!ts) return "";
+  const d = new Date(ts * 1000);
+  const pad = n => String(n).padStart(2, "0");
+  return pad(d.getMonth() + 1) + "/" + pad(d.getDate()) + " " + pad(d.getHours()) + ":" + pad(d.getMinutes());
 }
 async function api(path, body) {
   const r = await fetch("/api/" + path, body === undefined ? {} : {
@@ -493,10 +499,11 @@ function buildTile(i) {
   } else { art.classList.add("unavailable"); art.textContent = "原图缺失"; }
   const res = Math.max(i.width,i.height);
   const badge=res>=10000?Math.floor(res/1000)+"K":res>=7680?"8K":res>=6000?"6K":res>=4608?"5K":res>=3840?"4K":res+"px";
-  art.append(element("span","res", badge),element("span","card-tag",L().categories[i.category]||L().categories.general));
+  const tagText = (view === "applied" && i.applied_at) ? formatAppliedTime(i.applied_at) : (L().categories[i.category]||L().categories.general);
+  art.append(element("span","res", badge),element("span","card-tag", tagText));
   if (current) { const tick = element("span","selected-tick"); tick.append(icon("check")); art.append(tick); }
   btn.append(art);
-  btn.title = i.available ? i.width + " × " + i.height + " · " + L().dblHint : i.title;
+  btn.title = i.available ? i.width + " × " + i.height + (i.applied_at ? " · " + formatAppliedTime(i.applied_at) : "") + " · " + L().dblHint : i.title;
   btn.onclick = () => select(i);
   btn.ondblclick = act(() => applyItem(i));
   tile.append(btn);
@@ -506,6 +513,9 @@ function buildTile(i) {
   toggled(heart,i.favorite); quick.append(heart);
   if (view==="daily") quick.append(cardButton(L().dismiss,"x",async()=>{
     await api("dismiss",{id:i.id}); await loadView(view); toast(L().tDismiss);
+  }));
+  if (view==="applied") quick.append(cardButton(L().removeApplied,"x",async()=>{
+    await api("remove_applied",{id:i.id}); await loadView(view); toast(L().tRemoveApplied);
   }));
   tile.append(quick); return tile;
 }
@@ -686,9 +696,12 @@ async function applyItem(item) {
   try {
     await api("apply", {id: item.id, crop: {...crop}, monitors: topology.monitors});
     item.cached = true;
+    item.applied_at = Math.floor(Date.now() / 1000);
+    item.crop = {...crop};
     calPatternActive = false;
     updateAlignHint();
     $("undo").disabled = false;
+    if (view === "applied") await loadView("applied", item.id);
     toast(L().tApplied(topology.monitors.length, item.title));
   } catch (e) {
     setupTopology(await api("topology"));
@@ -826,9 +839,9 @@ $("settings-form").onsubmit=e=>{
     if (view === "daily") await loadView("daily");
   })();
 };
-$("cleanup").onclick=act(async()=>{await api("cleanup",{});toast("缓存已清理，收藏与本地原图已保留");});
+$("cleanup").onclick=act(async()=>{await api("cleanup",{});toast(L().tCleaned);});
 $("import-btn").onclick=()=>$("files").click();
-$("empty-action").onclick=act(()=>view==="favorites"?loadView("daily"):view==="discover"?runSearch("",""):$("files").click());
+$("empty-action").onclick=act(()=>(view==="favorites"||view==="applied")?loadView("daily"):view==="discover"?runSearch("",""):$("files").click());
 async function upload(files){
   if(importing)return;importing=true;
   let last, count=0, error="";

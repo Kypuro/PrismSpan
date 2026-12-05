@@ -49,17 +49,42 @@ def test_full_api_workflow(client, desktop, make_image):
     assert client("/api/progress/"+key)["stage"]=="idle"
     original=desktop.paths.copy()
     assert client("/api/calibration_pattern",{})=={"ok":True}
+    assert not client("/api/applied")["items"]
     client("/api/undo",{})
     assert desktop.paths==original
-    client("/api/apply",{"id":key,"monitors":top["monitors"]})
+    client("/api/apply",{"id":key,"crop":{"offset_x":.2,"zoom":1.3},"monitors":top["monitors"]})
     assert desktop.paths!=original and client("/api/settings")["canUndo"]
+    applied_items = client("/api/applied")["items"]
+    assert len(applied_items) == 1 and applied_items[0]["id"] == key and applied_items[0]["applied_at"] > 0
     client("/api/undo",{})
     assert desktop.paths==original and not client("/api/settings")["canUndo"]
     client("/api/cleanup",{})
     assert client("/api/original/"+key)==data
+    assert client("/api/remove_applied",{"id":key})=={"ok":True}
+    assert not client("/api/applied")["items"]
     assert client("/api/refresh",{})["items"]
     client("/api/dismiss",{"id":key})
     assert not client("/api/daily")["items"]
+
+
+def test_applied_history_preserves_online_raw_on_cleanup(app, client, make_image):
+    top = client("/api/topology")
+    raw_bytes = make_image()
+    item = app.library.ingest(raw_bytes, "remote_keep", category="nature", origin="wallhaven", remote="abc123")
+    key = item["id"]
+    client("/api/apply", {"id": key, "crop": {"offset_x": -0.3, "zoom": 1.25}, "monitors": top["monitors"]})
+    # Even without favoriting and even after daily changes, cleanup must retain applied raw file.
+    with app.store.edit() as s:
+        s["daily"] = {}
+        s["settings"]["last_item"] = "other"
+    client("/api/cleanup", {})
+    applied = client("/api/applied")["items"]
+    assert len(applied) == 1 and applied[0]["id"] == key and applied[0]["available"]
+    assert applied[0]["crop"]["zoom"] == 1.25
+    assert client("/api/original/" + key) == raw_bytes
+    # Rotation with source='applied' works
+    assert client("/api/settings", {"source": "applied"})["source"] == "applied"
+    assert app.rotate("applied") == "remote_keep"
 
 
 @pytest.mark.parametrize("headers",[{},{"X-PrismSpan":"1","Origin":"https://elsewhere.invalid"},

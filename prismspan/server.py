@@ -93,7 +93,7 @@ class App:
                 s["settings"]["offsets"] = {}
                 s["settings"]["offsets_space"] = "ppi" if body["ppi_align"] else "raw"
             if "source" in body:
-                if body["source"] not in ("daily", "favorites"):
+                if body["source"] not in ("daily", "favorites", "applied"):
                     raise ValueError("Invalid rotation source")
                 s["settings"]["source"] = body["source"]
             if "weights" in body:
@@ -117,7 +117,7 @@ class App:
         return self.settings()
 
     def rotate(self, source="daily"):
-        pool = self.library.listing("favorites") if source == "favorites" else self.daily()["items"]
+        pool = self.library.listing(source) if source in ("favorites", "applied") else self.daily()["items"]
         options = [i for i in pool if i["available"]]
         if not options:
             raise ValueError("图库中没有可用壁纸")
@@ -153,6 +153,8 @@ class App:
             self.store.save_crop(body["id"], body["crop"])
         elif action == "dismiss":
             self.store.dismiss(body["id"])
+        elif action == "remove_applied":
+            self.store.remove_applied(body["id"])
         elif action == "apply":
             return self.apply(body["id"], body.get("crop", {}), body.get("monitors"))
         elif action == "prefetch":
@@ -248,7 +250,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.file(WEB / "icons" / Path(path).name)
             if path in ("/api/topology", "/api/daily", "/api/settings"):
                 return self.reply(getattr(app, path[5:])())
-            if path in ("/api/favorites", "/api/local"):
+            if path in ("/api/favorites", "/api/applied", "/api/local"):
                 return self.reply({"items": app.library.listing(path[5:])})
             if path.startswith("/api/progress/"):
                 key = path.split("/", 3)[3]
