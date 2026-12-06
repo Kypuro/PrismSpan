@@ -1,5 +1,6 @@
 """Prepare every slice before touching Windows; keep the previous desktop recoverable."""
 import logging
+import os
 import shutil
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -43,15 +44,136 @@ def snapshot(desktop, monitors):
     return {"position": pos, "paths": paths}
 
 
-def restore(desktop, snap):
+def _pick_global_slice_index(raw_monitors):
+    """Prefer a landscape primary/largest monitor for Windows global TranscodedWallpaper (UU Remote / Atrium)."""
+    landscape = [i for i, rm in enumerate(raw_monitors) if rm.size[0] >= rm.size[1]]
+    pool = landscape or list(range(len(raw_monitors)))
+    return next(
+        (i for i in pool if raw_monitors[i].left == 0 and raw_monitors[i].top == 0),
+        max(pool, key=lambda i: raw_monitors[i].size[0] * raw_monitors[i].size[1]),
+    )
+
+
+def _norm_path(path):
+    if not path:
+        return ""
+    try:
+        return os.path.normcase(str(Path(path).resolve()))
+    except OSError:
+        return os.path.normcase(str(path))
+
+
+def _transcoded_mtime():
+    appdata = os.environ.get("APPDATA", "")
+    if not appdata:
+        return None
+    p = Path(appdata) / "Microsoft" / "Windows" / "Themes" / "TranscodedWallpaper"
+    try:
+        st = p.stat()
+        return (st.st_mtime_ns, st.st_size)
+    except OSError:
+        return None
+
+
+def _sync_global_wallpaper(desktop, path, settle=False):
+    """Refresh Windows global TranscodedWallpaper (read by UU Remote, Atrium, and newly attached virtual displays)
+    and wait for Explorer's async job to settle before per-monitor slices are applied."""
+    if not path:
+        return
+    before_stat = _transcoded_mtime() if settle else None
+    try:
+        desktop.set_wallpaper(None, path)
+    except OSError as exc:
+        logging.warning("Global set_wallpaper(None) failed: %s", exc)
+        return
+    if not settle:
+        return
+    target_norm = _norm_path(path)
+    deadline = time.monotonic() + 1.2
+    while time.monotonic() < deadline:
+        cur_stat = _transcoded_mtime()
+        if before_stat is not None and cur_stat is not None and cur_stat != before_stat:
+            break
+        try:
+            cur_global = desktop.wallpaper(None)
+            if cur_global and _norm_path(cur_global) == target_norm:
+                break
+        except OSError:
+            pass
+        time.sleep(0.05)
+    # Give Explorer's async broadcast a short settle window so it cannot race subsequent per-monitor calls.
+    time.sleep(0.25)
+
+
+def _apply_per_monitor_verified(desktop, desired_pairs, is_real):
+    """Apply each monitor's exact slice and verify via readback so Explorer cannot clobber distinct slices."""
+    applied_any = False
+    last_err = None
+    for mid, sp in desired_pairs:
+        try:
+            desktop.set_wallpaper(mid, sp)
+            applied_any = True
+        except OSError as exc:
+            if not is_real:
+                raise
+            logging.warning("set_wallpaper failed for %s: %s", mid, exc)
+            last_err = exc
+    if is_real and len(desired_pairs) > 1 and applied_any:
+        for delay in (0.25, 0.35, 0.45, 0.5):
+            time.sleep(delay)
+            mismatched = []
+            for mid, sp in desired_pairs:
+                try:
+                    cur = desktop.wallpaper(mid)
+                    if not cur or _norm_path(cur) != _norm_path(sp):
+                        mismatched.append((mid, sp))
+                except OSError:
+                    pass
+            if not mismatched:
+                break
+            for mid, sp in mismatched:
+                try:
+                    desktop.set_wallpaper(mid, sp)
+                except OSError as exc:
+                    logging.warning("Retry set_wallpaper failed for %s: %s", mid, exc)
+    return applied_any, last_err
+
+
+def restore(desktop, snap, monitors=None):
     errors = []
-    for key, path in snap["paths"].items():
-        if not path:
-            continue
+    is_real = isinstance(desktop, Desktop)
+    valid_pairs = [(k, p) for k, p in snap["paths"].items() if p]
+    if is_real and valid_pairs:
+        if monitors:
+            idx = _pick_global_slice_index(monitors)
+            primary_id = monitors[idx].id
+            global_path = snap["paths"].get(primary_id) or valid_pairs[0][1]
+        else:
+            global_path = valid_pairs[0][1]
+        _sync_global_wallpaper(desktop, global_path, settle=len(valid_pairs) > 1)
+    for key, path in valid_pairs:
         try:
             desktop.set_wallpaper(key, path)
         except OSError as exc:
             errors.append(str(exc))
+    if is_real and len(valid_pairs) > 1:
+        for delay in (0.25, 0.35):
+            time.sleep(delay)
+            mismatched = []
+            for key, path in valid_pairs:
+                try:
+                    cur = desktop.wallpaper(key)
+                    if not cur or _norm_path(cur) != _norm_path(path):
+                        mismatched.append((key, path))
+                except OSError:
+                    pass
+            if not mismatched:
+                break
+            for key, path in mismatched:
+                try:
+                    desktop.set_wallpaper(key, path)
+                except OSError as exc:
+                    errors.append(str(exc))
     try:
         desktop.set_position(snap["position"])
     except OSError as exc:
@@ -66,7 +188,7 @@ class Processor:
         self.lock = Lock()
         self.slices = store.root / "slices"
 
-    def _apply_slices(self, desktop, raw_monitors, monitors, folder, item_id=None, record_history=True, crop=None):
+    def _apply_slices(self, desktop, raw_monitors, monitors, folder, item_id=None, record_history=True, crop=None, sync_global=True):
         before = snapshot(desktop, raw_monitors)
         already_cal = any(p and (Path(p).parent / ".calibration").is_file() for p in before["paths"].values())
         push_hist = record_history and not already_cal
@@ -81,11 +203,8 @@ class Processor:
                     desktop.enable(True)
                 except OSError:
                     pass
-            # Pick the Windows primary monitor (0, 0) or largest-area monitor as primary_slice.
-            primary_idx = next(
-                (i for i, rm in enumerate(raw_monitors) if rm.left == 0 and rm.top == 0),
-                max(range(len(monitors)), key=lambda i: monitors[i].size[0] * monitors[i].size[1]),
-            )
+            # Prefer a landscape primary/largest monitor slice for global TranscodedWallpaper (UU Remote / Atrium).
+            primary_idx = _pick_global_slice_index(raw_monitors)
             slice_paths = [str((folder / f"{n}.png").resolve()) for n in range(len(monitors))]
             primary_slice = slice_paths[primary_idx]
             pos_set = False
@@ -95,50 +214,29 @@ class Processor:
             except OSError:
                 if not is_real:
                     raise
-            # IMPORTANT: Never call set_wallpaper(None, ...) in multi-monitor mode — on Windows 10/11
-            # Explorer's async global wallpaper task can overwrite subsequent per-monitor slices.
-            if is_real and len(monitors) == 1:
-                try:
-                    desktop.set_wallpaper(None, primary_slice)
-                except OSError:
-                    pass
-            applied_any = False
-            last_err = None
-            for n, m in enumerate(monitors):
-                try:
-                    desktop.set_wallpaper(m.id, slice_paths[n])
-                    applied_any = True
-                except OSError as exc:
-                    if not is_real:
-                        raise
-                    logging.warning("set_wallpaper failed for %s: %s", m.id, exc)
-                    last_err = exc
-            if is_real and len(monitors) > 1 and applied_any:
-                # Verify each active monitor kept its own slice; retry once if Explorer raced.
-                mismatched = []
-                for n, m in enumerate(monitors):
-                    try:
-                        cur = desktop.wallpaper(m.id)
-                        if cur and Path(cur).resolve() != Path(slice_paths[n]).resolve():
-                            mismatched.append((m.id, slice_paths[n]))
-                    except OSError:
-                        pass
-                if mismatched:
-                    time.sleep(0.15)
-                    for mid, sp in mismatched:
-                        try:
-                            desktop.set_wallpaper(mid, sp)
-                        except OSError as exc:
-                            logging.warning("Retry set_wallpaper failed for %s: %s", mid, exc)
-                # Also refresh disconnected/virtual displays (e.g. UU Remote) individually.
+            # Phase 1: Update global TranscodedWallpaper & wait for Explorer to settle so UU Remote,
+            # Atrium, and newly spawned virtual displays always get the latest landscape slice without
+            # racing against Phase 2's per-monitor slice assignments.
+            if is_real and (sync_global or len(monitors) == 1):
+                _sync_global_wallpaper(desktop, primary_slice, settle=len(monitors) > 1)
+            # Phase 2: Apply exact per-monitor slices and verify readback against Explorer races.
+            desired_pairs = [(m.id, slice_paths[n]) for n, m in enumerate(monitors)]
+            applied_any, last_err = _apply_per_monitor_verified(desktop, desired_pairs, is_real)
+            if is_real and applied_any:
+                # Also refresh any remembered/disconnected/virtual displays (e.g. UU Remote virtual screen).
                 active_ids = {m.id for m in monitors}
                 try:
                     for mid in desktop.all_monitor_ids():
                         if mid and mid not in active_ids:
                             try:
-                                desktop.set_wallpaper(mid, primary_slice)
+                                cur = desktop.wallpaper(mid)
                             except OSError:
-                                pass
+                                cur = ""
+                            if not cur or _norm_path(cur) != _norm_path(primary_slice):
+                                try:
+                                    desktop.set_wallpaper(mid, primary_slice)
+                                except OSError:
+                                    pass
                 except OSError:
                     pass
             if is_real and (not applied_any or (last_err and len(monitors) == 1)):
@@ -153,7 +251,7 @@ class Processor:
                     s["settings"]["last_item"] = item_id
                 self.store.record_applied(item_id, crop)
         except Exception:
-            restore(desktop, before)
+            restore(desktop, before, monitors=raw_monitors)
             if push_hist:
                 with self.store.edit() as s:
                     s["history"] = old_history
@@ -290,7 +388,7 @@ class Processor:
                             f.result()
                 else:
                     render_cal_tile(0, monitors[0])
-                self._apply_slices(desktop, raw_monitors, monitors, folder, item_id=None, record_history=True)
+                self._apply_slices(desktop, raw_monitors, monitors, folder, item_id=None, record_history=True, sync_global=False)
                 keep = True
                 return {"ok": True}
             finally:
@@ -310,11 +408,11 @@ class Processor:
                 raise ValueError("原壁纸文件已移动，未更改桌面")
             before = snapshot(desktop, monitors)
             try:
-                restore(desktop, target)
+                restore(desktop, target, monitors=monitors)
                 with self.store.edit() as s:
                     s["history"].pop()
             except Exception:
-                restore(desktop, before)
+                restore(desktop, before, monitors=monitors)
                 raise
 
     def clear_unused_slices(self):

@@ -151,3 +151,48 @@ def test_calibration_pattern_native_tiles_and_single_undo_entry(proc, desktop, s
     assert len(store.read()["history"]) == 1
     proc.undo()
     assert desktop.paths == original and not store.read()["history"]
+
+
+def test_pick_global_slice_prefers_landscape_over_portrait():
+    from prismspan.processor import _pick_global_slice_index
+    from prismspan.topology import Monitor
+
+    # Portrait monitor is index 0 and at (0, 0), landscape monitor is index 1 (like Kypuro).
+    monitors = [
+        Monitor("portrait", 0, 0, 1600, 2560),
+        Monitor("landscape", -2560, 0, 0, 1440),
+    ]
+    assert _pick_global_slice_index(monitors) == 1
+    # All-portrait fallback still picks primary (0, 0)
+    assert _pick_global_slice_index([Monitor("p1", -1440, 0, 0, 2560), Monitor("p2", 0, 0, 1440, 2560)]) == 1
+
+
+def test_per_monitor_verified_retries_explorer_race(monkeypatch, tmp_path):
+    from prismspan.processor import _apply_per_monitor_verified
+
+    monkeypatch.setattr("prismspan.processor.time.sleep", lambda *_: None)
+    p0 = str(tmp_path / "0.png")
+    p1 = str(tmp_path / "1.png")
+
+    class RacyDesktop:
+        def __init__(self):
+            self.state = {}
+            self.calls = []
+            self.clobbered = False
+
+        def set_wallpaper(self, mid, path):
+            self.calls.append((mid, path))
+            self.state[mid] = path
+
+        def wallpaper(self, mid):
+            # Simulate Explorer's async global job overwriting monitor m1 back to p0 on first readback.
+            if mid == "m1" and not self.clobbered:
+                self.clobbered = True
+                self.state["m1"] = p0
+            return self.state.get(mid, "")
+
+    d = RacyDesktop()
+    applied_any, err = _apply_per_monitor_verified(d, [("m0", p0), ("m1", p1)], is_real=True)
+    assert applied_any and err is None
+    assert d.state == {"m0": p0, "m1": p1}
+    assert d.calls.count(("m1", p1)) == 2
