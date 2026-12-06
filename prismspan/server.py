@@ -195,7 +195,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Cross-Origin-Resource-Policy", "same-origin")
         self.send_header("Cache-Control", "private, max-age=86400" if mime.startswith("image/") else "no-store")
-        self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://th.wallhaven.cc https://w.wallhaven.cc https://upload.wikimedia.org https://images-assets.nasa.gov; frame-ancestors 'none'; object-src 'none'; base-uri 'none'")
+        self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://th.wallhaven.cc https://w.wallhaven.cc https://upload.wikimedia.org https://thumb.wikimedia.org https://images-assets.nasa.gov; frame-ancestors 'none'; object-src 'none'; base-uri 'none'")
         self.end_headers()
 
     def reply(self, result, code=200):

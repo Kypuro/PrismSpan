@@ -366,6 +366,11 @@ function showSelection() {
     if (available) {
       if (img.dataset.loadedId !== i.id) {
         img.referrerPolicy = "no-referrer";
+        img.onerror = () => {
+          if (img.dataset.fallback === i.id) return;
+          img.dataset.fallback = i.id;
+          img.src = "/api/thumbnail/" + i.id;
+        };
         img.src = thumbUrl;
         if (fullUrl !== thumbUrl) needUpgrade = true;
         else img.dataset.loadedId = i.id;
@@ -392,6 +397,17 @@ function showSelection() {
       if (selected?.id !== i.id) return;
       for (const img of $("stage").querySelectorAll("img")) {
         img.src = fullUrl;
+        img.dataset.loadedId = i.id;
+      }
+    };
+    hi.onerror = () => {
+      if (stageUpgradeImg === hi) stageUpgradeImg = null;
+      if (selected?.id !== i.id || !i.stage_url) return;
+      const fallbackUrl = "/api/image/" + i.id;
+      for (const img of $("stage").querySelectorAll("img")) {
+        if (img.dataset.stageFallback === i.id) continue;
+        img.dataset.stageFallback = i.id;
+        img.src = fallbackUrl;
         img.dataset.loadedId = i.id;
       }
     };
@@ -494,7 +510,14 @@ function buildTile(i) {
   if (i.width && i.height) art.style.setProperty("--ratio", String(clip(i.width / i.height, 0.72, 2.2)));
   btn.setAttribute("aria-label",i.title); btn.setAttribute("aria-pressed",String(current));
   if (i.available) {
-    const img = element("img"); img.loading = "lazy"; img.decoding = "async"; img.referrerPolicy = "no-referrer"; img.alt = ""; img.src = thumbSrc(i);
+    const img = element("img"); img.loading = "lazy"; img.decoding = "async"; img.referrerPolicy = "no-referrer"; img.alt = "";
+    img.onerror = () => {
+      if (img.dataset.fallback) return;
+      img.dataset.fallback = "1";
+      const localFallback = "/api/thumbnail/" + i.id;
+      if (!img.src.endsWith(localFallback)) img.src = localFallback;
+    };
+    img.src = thumbSrc(i);
     art.append(img);
   } else { art.classList.add("unavailable"); art.textContent = "原图缺失"; }
   const res = Math.max(i.width,i.height);

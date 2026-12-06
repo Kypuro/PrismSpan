@@ -511,7 +511,7 @@ class Library:
         if use_remote_thumb:
             preview_url = item["thumb_url"] if small else (item.get("stage_url") or item["thumb_url"])
             try:
-                data = self.request(preview_url, 6 * 1024 * 1024)
+                data = self.request(preview_url, 6 * 1024 * 1024, timeout=10, retries=2)
                 with self.img_lock:
                     if not path.exists():
                         with Image.open(io.BytesIO(data)) as raw:

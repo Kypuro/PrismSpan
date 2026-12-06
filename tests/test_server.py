@@ -104,6 +104,20 @@ def test_reject_upload_and_invalid_weights_without_partial_updates(client):
     assert not client("/api/settings")["rotate"]
 
 
+def test_csp_allows_all_remote_thumbnail_hosts(app):
+    server, url = start_server(app)
+    try:
+        with urlopen(Request(url + "/"), timeout=5) as r:
+            csp = r.headers.get("Content-Security-Policy", "")
+        for host in ("https://th.wallhaven.cc", "https://w.wallhaven.cc",
+                     "https://upload.wikimedia.org", "https://thumb.wikimedia.org",
+                     "https://images-assets.nasa.gov"):
+            assert host in csp
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
 def test_startup_opt_in_and_daily_rotation_once(app, monkeypatch, make_image):
     changes=[]
     monkeypatch.setattr("prismspan.server.windows_startup",changes.append)
