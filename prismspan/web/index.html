@@ -26,19 +26,20 @@
       <div class="section-line"><h1>构图工作台</h1><span id="display-status" class="status">正在检测显示器</span></div>
       <section class="workspace" aria-label="壁纸构图">
         <div class="stage-pane" id="stage-pane">
-          <div class="stage-bar">
-            <div class="mode-pill" role="group" aria-label="工作台操作模式">
-              <button type="button" class="mode-btn active" id="mode-pan">移动画面</button>
-              <button type="button" class="mode-btn" id="mode-align">校准屏幕</button>
+          <div class="stage-head">
+            <div class="stage-bar">
+              <div class="mode-pill" role="group" aria-label="工作台操作模式">
+                <button type="button" class="mode-btn active" id="mode-pan">移动画面</button>
+                <button type="button" class="mode-btn" id="mode-align">校准屏幕</button>
+              </div>
+              <button type="button" class="mode-btn align-pattern" id="align-pattern" hidden>标尺上屏</button>
+              <button type="button" class="text-btn align-reset" id="align-reset" hidden>重置校准</button>
+              <span id="align-hint" class="align-hint" hidden>拖动任意屏幕框对齐高度与黑边 · 方向键微调</span>
             </div>
-            <button type="button" class="mode-btn align-pattern" id="align-pattern" hidden>标尺上屏</button>
-            <button type="button" class="text-btn align-reset" id="align-reset" hidden>重置校准</button>
-            <span id="align-hint" class="align-hint" hidden>拖动任意屏幕框对齐高度与黑边 · 方向键微调</span>
+            <span id="canvas-size"></span>
           </div>
-          <span id="canvas-size"></span>
-          <div id="fit"><div id="stage" aria-label="显示器构图预览"></div></div>
+          <div id="fit"><div id="stage" aria-label="显示器构图预览"></div><span id="stage-empty" hidden>尚未选择作品</span></div>
           <span class="stage-corner c1"></span><span class="stage-corner c2"></span>
-          <span id="stage-empty" hidden>尚未选择作品</span>
         </div>
         <aside class="inspector">
           <div class="selection"><div class="item-meta"><span id="category">作品</span><span id="origin"></span></div>
