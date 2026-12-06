@@ -147,3 +147,32 @@ def test_cancel_prefetches_and_wallhaven_prefers_compact_highres(store, make_ima
     assert added == 1 and not err
     items = list(store.read()["items"].values())
     assert len(items) == 1 and items[0]["remote"] == "fast" and items[0]["file_size"] == 2_400_000
+
+
+def test_category_search_uses_seed_and_stays_infinite_and_transient_error_allows_retry(store):
+    urls = []
+
+    def request(url, limit):
+        urls.append(url)
+        if "wallhaven.cc/api/v1/search?" in url:
+            return json.dumps({
+                "meta": {"last_page": 1},
+                "data": [
+                    {"id": "an1", "path": "https://w.wallhaven.cc/full/an1.jpg", "dimension_x": 5120, "dimension_y": 2880},
+                ],
+            }).encode()
+        return b"{}"
+
+    lib = Library(store, request=request)
+    res = lib.search("", (3580, 1616), category="anime", page=2)
+    wh_urls = [u for u in urls if "wallhaven.cc/api/v1/search?" in u]
+    assert wh_urls and "sorting=random" in wh_urls[0] and "seed=" in wh_urls[0]
+    # Even when Wallhaven reports last_page=1 for a sub-keyword, category browsing stays infinite (has_more=True)
+    # and falls back to broad category query when <12 items are returned.
+    assert res["has_more"] is True
+    assert len(wh_urls) >= 2 and "q=" not in wh_urls[-1]
+
+    # Keyword search on transient error must keep has_more=True so UI never permanently locks out retry.
+    err_lib = Library(store, request=lambda *_: (_ for _ in ()).throw(OSError("timeout")))
+    err_res = err_lib.search("aurora", (3580, 1616), page=2)
+    assert err_res["has_more"] is True and err_res["notice"]

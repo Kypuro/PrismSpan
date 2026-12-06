@@ -856,7 +856,13 @@ class Library:
         page = max(1, min(50, int(page or 1)))
         if not keyword and category not in WEIGHTS:
             return self.daily(floor, False)
-        en_q = self._translate_query(keyword) if keyword else self.selection.choice(QUERIES[category])
+        # Category browsing (no keyword) explores an effectively infinite random pool via fresh seeds;
+        # keyword search paginates deterministically by favorites.
+        if not keyword:
+            pool_queries = list(QUERIES[category])
+            en_q = pool_queries[(page - 1) % len(pool_queries)] if page <= len(pool_queries) else self.selection.choice(pool_queries)
+        else:
+            en_q = self._translate_query(keyword)
         cats_flag = "010" if category == "anime" else ("111" if not category else "100")
         min_w = min(floor[0], 3840) if keyword else floor[0]
         min_h = min(floor[1], 2160) if keyword else floor[1]
@@ -864,18 +870,30 @@ class Library:
         notes = []
         orient = self._effective_orientation(self.store.read(), floor)
         last_page = 1
+        wh_ok = False
 
-        def search_wallhaven(atleast_w, atleast_h):
-            nonlocal last_page
-            params = {"q": en_q, "categories": cats_flag, "purity": "100",
-                      "sorting": "favorites" if keyword else "random",
-                      "page": str(page), "atleast": f"{atleast_w}x{atleast_h}"}
+        def search_wallhaven(atleast_w, atleast_h, query_str=None, page_num=None):
+            nonlocal last_page, wh_ok
+            q_val = en_q if query_str is None else query_str
+            p_num = page if page_num is None else page_num
+            params = {"categories": cats_flag, "purity": "100",
+                      "atleast": f"{atleast_w}x{atleast_h}"}
+            if q_val:
+                params["q"] = q_val
+            if keyword:
+                params["sorting"] = "favorites"
+                params["page"] = str(p_num)
+            else:
+                params["sorting"] = "random"
+                params["seed"] = uuid4().hex[:6]
+                params["page"] = "1"
             if orient in ("landscape", "portrait"):
                 params["ratios"] = orient
             query = urlencode(params)
             ids = []
             try:
-                result = json.loads(self.request("https://wallhaven.cc/api/v1/search?" + query, 2_000_000, timeout=6, retries=1))
+                result = json.loads(self.request("https://wallhaven.cc/api/v1/search?" + query, 2_000_000, timeout=8, retries=1))
+                wh_ok = True
                 if isinstance(result, dict) and isinstance(result.get("meta"), dict):
                     last_page = max(last_page, int(result["meta"].get("last_page") or 1))
                 rows = result.get("data", []) if isinstance(result, dict) else []
@@ -896,7 +914,7 @@ class Library:
                         grid_thumb = (thumbs.get("large") or stage_thumb) if dx >= dy else stage_thumb
                         wh_cat = str(row.get("category") or "general")
                         cat = category if category in WEIGHTS else (wh_cat if wh_cat in LABELS else "general")
-                        title = f"Wallhaven · {rid}"
+                        title = f"{LABELS.get(cat, 'Wallhaven')} · {rid}" if not keyword else f"Wallhaven · {rid}"
                         item = self.register_remote(rid, title, dx, dy, cat, "wallhaven",
                                                     url, grid_thumb, stage_url=stage_thumb, file_size=fsize)
                         ids.append(item["id"])
@@ -944,14 +962,17 @@ class Library:
             f_wh = pool.submit(search_wallhaven, floor[0], floor[1])
             f_wm = pool.submit(search_wikimedia)
             try:
-                for fut in as_completed([f_wh, f_wm], timeout=5.5):
+                for fut in as_completed([f_wh, f_wm], timeout=9.0):
                     found.extend(fut.result())
             except FuturesTimeout:
-                pass
+                notes.append("在线请求超时，可重试加载更多")
         finally:
             pool.shutdown(wait=False, cancel_futures=True)
 
-        if keyword and len(found) < 12 and (min_w < floor[0] or min_h < floor[1]):
+        if not keyword and wh_ok and len(found) < 12:
+            # Fallback to broad category search (no sub-keyword) so category browsing never runs dry.
+            found.extend(search_wallhaven(floor[0], floor[1], query_str=""))
+        elif keyword and len(found) < 12 and (min_w < floor[0] or min_h < floor[1]):
             found.extend(search_wallhaven(min_w, min_h))
 
         s = self.store.read()
@@ -976,9 +997,12 @@ class Library:
             unique.append(k)
             if len(unique) >= 30:
                 break
-        note = (" · ".join(notes) + "，已展示可用结果") if (notes and not unique) else ""
+        note = (" · ".join(notes) + ("，已展示可用结果" if unique else "，请稍后重试")) if notes else ""
+        # Category browsing uses fresh random seeds and is effectively infinite; keyword search only
+        # ends when Wallhaven cleanly reports the final page without transient errors.
+        has_more = True if (not keyword or not wh_ok) else (page < last_page)
         return {"items": [public(items_map[k], s) for k in unique], "notice": note,
-                "date": date.today().isoformat(), "page": page, "has_more": page < last_page or len(unique) >= 12}
+                "date": date.today().isoformat(), "page": page, "has_more": has_more}
 
     def clear_cache(self):
         with self.batch_lock, self.img_lock:

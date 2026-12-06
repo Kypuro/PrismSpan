@@ -521,19 +521,25 @@ function buildTile(i) {
 }
 async function loadMore(opts = {}) {
   const silent = Boolean(opts.silent);
-  if (busyMore || busyRefresh || view !== "discover" || items.length >= 160) return false;
   const inSearch = Boolean(activeCat || activeQuery);
-  if (inSearch && !searchHasMore) return false;
+  const isKeywordSearch = Boolean(activeQuery);
+  if (busyMore || busyRefresh || view !== "discover") return false;
+  if (silent && items.length >= 480) return false;
+  if (isKeywordSearch && !searchHasMore && silent) return false;
   if (silent && Date.now() - lastMoreAt < 2000) return false;
   busyMore = true;
   lastMoreAt = Date.now();
   $("load-more").disabled = true;
-  $("load-more").textContent = "正在加载更多…";
+  $("load-more").textContent = L().loadingMore;
   try {
+    const reqPage = inSearch ? (searchPage + 1) : 1;
     const data = inSearch
-      ? await api("search", {q: activeQuery, category: activeCat, page: ++searchPage})
+      ? await api("search", {q: activeQuery, category: activeCat, page: reqPage})
       : await api("more", {});
-    if (inSearch) searchHasMore = Boolean(data.has_more);
+    const hadError = Boolean(data.notice);
+    if (inSearch && !hadError) searchPage = reqPage;
+    if (isKeywordSearch) searchHasMore = hadError ? true : Boolean(data.has_more);
+    else searchHasMore = true;
     const existing = new Set(items.map(i => i.id));
     const fresh = (data.items || []).filter(i => !existing.has(i.id));
     if (fresh.length) {
@@ -547,29 +553,28 @@ async function loadMore(opts = {}) {
       for (const item of fresh) {
         if (item.available) { const pre = new Image(); pre.referrerPolicy = "no-referrer"; pre.src = thumbSrc(item); }
       }
-      if (!silent) toast("已追加 " + fresh.length + " 张新作品");
+      if (!silent) toast(L().tAppended(fresh.length));
       return true;
     } else {
-      if (inSearch) searchHasMore = false;
-      if (!silent) toast(data.notice || "暂时没有更多新作品");
+      if (!silent) toast(data.notice || L().tNoMore);
     }
     return false;
   } finally {
     busyMore = false;
     $("load-more").disabled = false;
-    $("load-more").textContent = (items.length >= 160 || (inSearch && !searchHasMore)) ? "已加载全部结果" : "加载更多作品";
+    $("load-more").textContent = (isKeywordSearch && !searchHasMore) ? L().allLoaded : L().loadMore;
   }
 }
 function remainingScrollPx() {
   return document.documentElement.scrollHeight - (window.scrollY + window.innerHeight);
 }
 function checkScrollLoad() {
-  if (view !== "discover" || items.length === 0 || items.length >= 160) return;
+  if (view !== "discover" || items.length === 0 || items.length >= 480) return;
   if (remainingScrollPx() < 1200) act(() => loadMore({silent: true}))();
 }
 function scheduleIdlePrefetch() {
   clearTimeout(idleTimer);
-  if (view !== "discover" || items.length === 0 || items.length >= 160) return;
+  if (view !== "discover" || items.length === 0 || items.length >= 480) return;
   idleTimer = setTimeout(async () => {
     if (document.hidden || view !== "discover" || idlePrefetches >= 3 || remainingScrollPx() > 3600) return;
     idlePrefetches++;
@@ -587,7 +592,7 @@ function renderGrid() {
   gallery.replaceChildren(...masonryCols);
   appendMasonryItems(items);
   $("empty").hidden = items.length!==0;
-  $("more-wrap").hidden = view !== "discover" || items.length === 0 || (Boolean(activeCat || activeQuery) && !searchHasMore);
+  $("more-wrap").hidden = view !== "discover" || items.length === 0 || (Boolean(activeQuery) && !searchHasMore);
   $("empty").querySelector("h3").textContent = L().empty[view];
   $("empty-action").textContent = L().emptyAct[view] || L().emptyAct.other;
 }
@@ -613,7 +618,7 @@ async function runSearch(cat = activeCat, q = activeQuery) {
       : await api("more", {});
     if (n !== ticket) return;
     items = data.items || [];
-    searchHasMore = (activeCat || activeQuery) ? Boolean(data.has_more) : true;
+    searchHasMore = activeQuery ? Boolean(data.has_more) : true;
     $("gallery-title").textContent = activeQuery ? L().discoverPrefix + activeQuery : activeCat ? L().discoverPrefix + L().categories[activeCat] : L().views.discover;
     renderGrid();
     $("load-more").textContent = L().loadMore;
