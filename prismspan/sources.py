@@ -19,7 +19,9 @@ from .store import WEIGHTS
 
 
 MAX_BYTES = 96 * 1024 * 1024
-FORMATS = {"JPEG": ".jpg", "PNG": ".png", "WEBP": ".webp", "BMP": ".bmp"}
+MAX_PIXELS = 180_000_000
+Image.MAX_IMAGE_PIXELS = MAX_PIXELS
+FORMATS = {"JPEG": ".jpg", "MPO": ".jpg", "PNG": ".png", "WEBP": ".webp", "BMP": ".bmp", "TIFF": ".tif"}
 ONLINE_ORIGINS = {"wallhaven", "wikimedia", "nasa"}
 QUERIES = {
     "nature": [
@@ -170,7 +172,7 @@ def visual_duplicate(h_hex, existing_hashes, threshold=7):
 
 def inspect_image(source, decode=False):
     with Image.open(source) as img:
-        if img.format not in FORMATS or img.width * img.height > 88_000_000:
+        if img.format not in FORMATS or img.width * img.height > MAX_PIXELS:
             raise ValueError("不支持此图片格式或尺寸")
         ext = FORMATS[img.format]
         size = img.size[::-1] if img.getexif().get(274) in (5, 6, 7, 8) else img.size

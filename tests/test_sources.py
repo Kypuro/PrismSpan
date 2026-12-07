@@ -208,3 +208,16 @@ def test_discover_deprioritizes_recently_seen_and_varies_queries(store):
     # Second entry into the same category must pick a different sub-query and avoid repeating first-visit items!
     assert len(set(seen_queries)) >= 2
     assert not (first_ids & second_ids)
+
+
+def test_mpo_jpeg_is_accepted_as_jpg(store, make_image):
+    from prismspan.sources import FORMATS, inspect_image
+
+    assert FORMATS["MPO"] == ".jpg"
+    # Concatenate two JPEG images with MPF marker (APP2 "MPF\0") so Pillow identifies format as MPO.
+    jpg = make_image((64, 40), color="teal", fmt="JPEG")
+    mpf_payload = b"MPF\x00MM\x00\x2a\x00\x00\x00\x08\x00\x01\xb0\x00\x00\x07\x00\x00\x00\x040100\x00\x00\x00\x00"
+    app2 = b"\xff\xe2" + (len(mpf_payload) + 2).to_bytes(2, "big") + mpf_payload
+    mpo = jpg[:2] + app2 + jpg[2:] + jpg
+    size, ext = inspect_image(io.BytesIO(mpo), decode=True)
+    assert size == (64, 40) and ext == ".jpg"

@@ -10,6 +10,8 @@ from uuid import uuid4
 
 from PIL import Image, ImageDraw, ImageFilter, ImageOps
 
+Image.MAX_IMAGE_PIXELS = 180_000_000
+
 from .topology import (
     Desktop,
     apply_monitor_offsets,
