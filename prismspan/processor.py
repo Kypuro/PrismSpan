@@ -364,21 +364,30 @@ class Processor:
                         if 0 <= py < nh:
                             draw.line([(0, py), (nw, py)], fill=(86, 224, 196), width=max(2, int(round(2.5 * sy))))
                         hy += 160
-                    # 45-degree diagonals across the global canvas to reveal BOTH vertical offset & bezel gap
-                    step = 280
+                    # 45-degree diagonals across the global canvas (wider 560-unit spacing prevents period aliasing)
+                    step = 560
                     for k in range(-ch - step, cw + ch + step, step):
                         # y = x - k  =>  canvas (k, 0) to (k + ch, ch)
                         x0, y0 = (k - ox) * sx, (0 - oy) * sy
                         x1, y1 = (k + ch - ox) * sx, (ch - oy) * sy
-                        draw.line([(x0, y0), (x1, y1)], fill=(96, 178, 255), width=max(2, int(round(2 * sy))))
+                        draw.line([(x0, y0), (x1, y1)], fill=(88, 174, 255), width=max(2, int(round(2.5 * sy))))
                         # y = -x + k  =>  canvas (k, 0) to (k - ch, ch)
                         x2, y2 = (k - ox) * sx, (0 - oy) * sy
                         x3, y3 = (k - ch - ox) * sx, (ch - oy) * sy
-                        draw.line([(x2, y2), (x3, y3)], fill=(196, 148, 255), width=max(2, int(round(2 * sy))))
-                    # Bold coral-gold master horizon line at global canvas vertical center
+                        draw.line([(x2, y2), (x3, y3)], fill=(192, 144, 255), width=max(2, int(round(2.5 * sy))))
+                    # Prominent master coral-gold horizon line at global canvas vertical center
                     py_mid = int(round((cy - oy) * sy))
                     if -10 <= py_mid <= nh + 10:
                         draw.line([(0, py_mid), (nw, py_mid)], fill=(255, 184, 77), width=max(4, int(round(5 * sy))))
+                    # Unique bright coral-pink master 45° X centered on the seam so bezel alignment never aliases
+                    if len(monitors) >= 2:
+                        sorted_m = sorted(monitors, key=lambda mm: (mm.left, mm.top))
+                        seam_x = ((sorted_m[0].right + sorted_m[1].left) / 2.0) - l
+                        for sgn in (1, -1):
+                            # passes through (seam_x, cy) with slope sgn
+                            ax0, ay0 = (seam_x - cy * sgn - ox) * sx, (0 - oy) * sy
+                            ax1, ay1 = (seam_x + (ch - cy) * sgn - ox) * sx, (ch - oy) * sy
+                            draw.line([(ax0, ay0), (ax1, ay1)], fill=(255, 122, 162), width=max(3, int(round(4 * sy))))
                     # Subtle border frame on each display edge
                     draw.rectangle([0, 0, nw - 1, nh - 1], outline=(110, 232, 200), width=3)
                     tile.save(folder / f"{n}.png", compress_level=1)

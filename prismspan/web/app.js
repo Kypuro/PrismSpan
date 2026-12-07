@@ -7,17 +7,18 @@ const I18N = {
     studio: "构图工作台", connected: n => n + " 台显示器已连接", detecting: "正在检测显示器",
     modePan: "移动画面", modeAlign: "实景校准", alignReset: "重置校准",
     calNeedMulti: "当前仅检测到 1 台显示器，连接多台显示器后可进行跨屏校准",
-    calTitle: "实景跨屏校准", calSub: "请直接盯着桌上的两块真实屏幕操作，无需看软件小框",
-    calStep1V: side => "对齐上下高度（看真实桌面上的金色水平线）",
-    calStep1H: "对齐左右位置（看真实桌面上的垂直对齐线）",
-    calStep2: "对齐中间黑边宽度（看跨过黑边的 45° 蓝/紫斜线）",
-    calUpBig: "↑ 上移 10mm", calUpSm: "↑ 微调 2mm", calDownSm: "↓ 微调 2mm", calDownBig: "↓ 下移 10mm",
-    calLeftBig: "← 左移 10mm", calLeftSm: "← 微调 2mm", calRightSm: "→ 微调 2mm", calRightBig: "→ 右移 10mm",
-    calShiftZero: "尚未偏移（0 mm）· 右侧金线偏低点「上移」，偏高点「下移」（支持键盘 ↑↓）",
-    calShiftUp: (side, mm) => side + "画面已上移 " + mm + " mm（相当于" + side + "物理位置低 " + mm + " mm）",
-    calShiftDown: (side, mm) => side + "画面已下移 " + mm + " mm（相当于" + side + "物理位置高 " + mm + " mm）",
-    calShiftLeft: (side, mm) => side + "画面已左移 " + mm + " mm",
-    calShiftRight: (side, mm) => side + "画面已右移 " + mm + " mm",
+    calTitle: "实景跨屏校准", calSub: "盯着桌上两块真实屏幕直接微调，完成后自动记住物理位置",
+    calStep1V: () => "上下高度对齐",
+    calStep1H: "左右位置对齐",
+    calStep2: "中间黑边宽度",
+    calUpBig: "↑ +10mm", calUpSm: "↑ +2mm", calDownSm: "↓ −2mm", calDownBig: "↓ −10mm",
+    calLeftBig: "← +10mm", calLeftSm: "← +2mm", calRightSm: "→ −2mm", calRightBig: "→ −10mm",
+    calShiftZero: "看真实屏幕金色水平线：偏低点「↑」，偏高点「↓」· 键盘 ↑↓",
+    calShiftUp: (side, mm) => side + "画面上移 " + mm + " mm（相当于" + side + "物理位置低 " + mm + " mm）",
+    calShiftDown: (side, mm) => side + "画面下移 " + mm + " mm（相当于" + side + "物理位置高 " + mm + " mm）",
+    calShiftLeft: (side, mm) => side + "画面左移 " + mm + " mm",
+    calShiftRight: (side, mm) => side + "画面右移 " + mm + " mm",
+    calBezelDesc: "看接缝处粉色主斜线（普通窄边两块合计约 12~18 mm）· 键盘 ←→",
     calSides: {right:"右屏", left:"左屏", bottom:"下屏", top:"上屏"},
     calShowWp: "切换看当前壁纸", calShowGrid: "切换看标尺线", calResetZero: "重置为 0", calDone: "完成校准",
     zoom: "画面缩放", reset: "复位", apply: "一键上屏", applying: "正在上屏",
@@ -55,17 +56,18 @@ const I18N = {
     studio: "Viewport Studio", connected: n => n + (n === 1 ? " Display Connected" : " Displays Connected"), detecting: "Detecting displays",
     modePan: "Pan Image", modeAlign: "Calibrate", alignReset: "Reset",
     calNeedMulti: "Connect at least 2 displays to run cross-screen calibration",
-    calTitle: "Real-World Display Calibration", calSub: "Watch your physical monitors directly while adjusting",
-    calStep1V: () => "Align Height (match the gold horizontal line on your real screens)",
-    calStep1H: "Align Horizontal Position (match the vertical grid lines)",
-    calStep2: "Match Bezel Gap (align the 45° blue/purple diagonals across the bezel)",
-    calUpBig: "↑ Up 10mm", calUpSm: "↑ +2mm", calDownSm: "↓ -2mm", calDownBig: "↓ Down 10mm",
-    calLeftBig: "← Left 10mm", calLeftSm: "← 2mm", calRightSm: "→ 2mm", calRightBig: "→ Right 10mm",
-    calShiftZero: "No offset (0 mm) · Click Up if the line looks too low, Down if too high (or use ↑↓ keys)",
-    calShiftUp: (side, mm) => side + " picture shifted UP " + mm + " mm (physical screen sits " + mm + " mm lower)",
-    calShiftDown: (side, mm) => side + " picture shifted DOWN " + mm + " mm (physical screen sits " + mm + " mm higher)",
-    calShiftLeft: (side, mm) => side + " picture shifted LEFT " + mm + " mm",
-    calShiftRight: (side, mm) => side + " picture shifted RIGHT " + mm + " mm",
+    calTitle: "Real-World Display Calibration", calSub: "Watch your physical monitors directly — layout saves automatically",
+    calStep1V: () => "Vertical Height",
+    calStep1H: "Horizontal Alignment",
+    calStep2: "Bezel Gap Width",
+    calUpBig: "↑ +10mm", calUpSm: "↑ +2mm", calDownSm: "↓ −2mm", calDownBig: "↓ −10mm",
+    calLeftBig: "← +10mm", calLeftSm: "← +2mm", calRightSm: "→ −2mm", calRightBig: "→ −10mm",
+    calShiftZero: "Match the gold horizon line: click ↑ if too low, ↓ if too high · ↑↓ keys",
+    calShiftUp: (side, mm) => side + " shifted UP " + mm + " mm (physical screen sits " + mm + " mm lower)",
+    calShiftDown: (side, mm) => side + " shifted DOWN " + mm + " mm (physical screen sits " + mm + " mm higher)",
+    calShiftLeft: (side, mm) => side + " shifted LEFT " + mm + " mm",
+    calShiftRight: (side, mm) => side + " shifted RIGHT " + mm + " mm",
+    calBezelDesc: "Align the bright pink seam X-cross (typical bezels: 12–18 mm) · ←→ keys",
     calSides: {right:"Right display", left:"Left display", bottom:"Bottom display", top:"Top display"},
     calShowWp: "Preview Wallpaper", calShowGrid: "Show Test Grid", calResetZero: "Reset to 0", calDone: "Finish Calibration",
     zoom: "Zoom", reset: "Reset", apply: "Apply to Displays", applying: "Applying…",
@@ -308,9 +310,11 @@ function updateAlignHint() {
   const shiftMm = Math.round(shiftPx / ctx.pxPerMm);
   $("cal-step1-title").textContent = ctx.isHorizontal ? t.calStep1V(sideLabel) : t.calStep1H;
   $("cal-up-big").textContent = ctx.isHorizontal ? t.calUpBig : t.calLeftBig;
-  $("cal-up-sm").textContent = ctx.isHorizontal ? t.calUpSm : t.calLeftSm;
-  $("cal-down-sm").textContent = ctx.isHorizontal ? t.calDownSm : t.calRightSm;
+  $("cal-up-mid").textContent = ctx.isHorizontal ? t.calUpSm : t.calLeftSm;
+  $("cal-down-mid").textContent = ctx.isHorizontal ? t.calDownSm : t.calRightSm;
   $("cal-down-big").textContent = ctx.isHorizontal ? t.calDownBig : t.calRightBig;
+  $("cal-up-sm").textContent = ctx.isHorizontal ? "↑" : "←";
+  $("cal-down-sm").textContent = ctx.isHorizontal ? "↓" : "→";
   $("cal-shift-val").value = (shiftMm > 0 ? "+" : "") + shiftMm + " mm";
   $("cal-shift-range").value = clip(shiftMm, -150, 150);
   range($("cal-shift-range"));
@@ -325,15 +329,35 @@ function updateAlignHint() {
   const bezelPx = ctx.isHorizontal ? (ctx.bezelSign * o.dx) : (ctx.bezelSign * o.dy);
   const bezelMm = clip(Math.round(bezelPx / ctx.pxPerMm), 0, 50);
   $("cal-step2-title").textContent = t.calStep2;
+  $("cal-bezel-desc").textContent = t.calBezelDesc;
   $("cal-bezel-val").value = bezelMm + " mm";
   $("cal-bezel-range").value = bezelMm;
   range($("cal-bezel-range"));
   document.querySelectorAll(".cal-preset").forEach(b => b.classList.toggle("active", Number(b.dataset.mm) === bezelMm));
   $("cal-toggle-view").textContent = calPatternActive ? t.calShowWp : t.calShowGrid;
 }
+function normalizeAnchorOffset() {
+  // Always keep anchor display at (0, 0) so stray historical anchor offsets can never create hidden gaps.
+  const ctx = calContext();
+  if (!ctx) return false;
+  const ao = monitorOffsets[ctx.anchor.id];
+  if (!ao || (!ao.dx && !ao.dy)) return false;
+  for (const m of ctx.raw) {
+    if (m.id === ctx.anchor.id) continue;
+    const o = monitorOffsets[m.id] || {dx: 0, dy: 0};
+    const relDx = o.dx - ao.dx, relDy = o.dy - ao.dy;
+    const clampedDx = ctx.isHorizontal ? clip(relDx, -Math.round(50 * ctx.pxPerMm), Math.round(50 * ctx.pxPerMm)) : clip(relDx, -800, 800);
+    const clampedDy = ctx.isHorizontal ? clip(relDy, -800, 800) : clip(relDy, -Math.round(50 * ctx.pxPerMm), Math.round(50 * ctx.pxPerMm));
+    monitorOffsets[m.id] = {dx: clampedDx, dy: clampedDy};
+  }
+  delete monitorOffsets[ctx.anchor.id];
+  recomputeTopologyFromOffsets();
+  return true;
+}
 function applyCalValues(shiftMm, bezelMm) {
   const ctx = calContext();
   if (!ctx) return;
+  delete monitorOffsets[ctx.anchor.id];
   const shiftPx = clip(Math.round(shiftMm * ctx.pxPerMm), -800, 800);
   const bezelPx = clip(Math.round(clip(bezelMm, 0, 50) * ctx.pxPerMm), 0, 800) * ctx.bezelSign;
   monitorOffsets[ctx.target.id] = ctx.isHorizontal
@@ -373,7 +397,9 @@ function setAlignMode(on) {
   $("cal-wizard").hidden = !on;
   if (on) {
     calPatternActive = true;
+    const cleanedAnchor = normalizeAnchorOffset();
     updateAlignHint();
+    if (cleanedAnchor) saveCalibration();
     act(async () => {
       await saveQueue;
       await api("calibration_pattern", {});
@@ -970,7 +996,9 @@ $("mode-pan").onclick=()=>setAlignMode(false);
 $("mode-align").onclick=()=>setAlignMode(true);
 $("cal-done").onclick=()=>setAlignMode(false);
 $("cal-up-big").onclick=()=>nudgeCalShift(10);
+$("cal-up-mid").onclick=()=>nudgeCalShift(2);
 $("cal-up-sm").onclick=()=>nudgeCalShift(2);
+$("cal-down-mid").onclick=()=>nudgeCalShift(-2);
 $("cal-down-sm").onclick=()=>nudgeCalShift(-2);
 $("cal-down-big").onclick=()=>nudgeCalShift(-10);
 $("cal-shift-range").oninput=()=>{
