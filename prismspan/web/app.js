@@ -8,10 +8,10 @@ const I18N = {
     modePan: "移动画面", modeAlign: "校准屏幕", alignPattern: "标尺上屏", alignPatternOn: "标尺已上屏", alignReset: "重置校准",
     zoom: "画面缩放", reset: "复位", apply: "一键上屏", applying: "正在上屏",
     stConnect: "连接下载…", stSlicing: "正在切片…", stApplying: "正在上屏…",
-    tCalPattern: "跨屏对准标尺已上屏：拖动或按方向键微调，黄线对齐高度、斜线对齐边框间距",
+    tCalPattern: "跨屏对准标尺已上屏：拖动某块屏或按方向键，往哪边拖、该屏画面就往哪边移（黄线对齐高度、斜线对齐黑边）",
     tCalSaved: "校准已保存，点「一键上屏」即可应用",
     slowProxyHint: " · 代理较慢，切更快节点可秒级上屏",
-    alignReadout: (idx, sx, sy) => "屏幕 " + idx + " · 间距 X " + sx + " · 高度 Y " + sy + "（拖动或方向键实时同步）",
+    alignReadout: (idx, sx, sy) => "屏幕 " + idx + " · 画面偏移 " + sx + " · " + sy + "（拖哪边，真实屏幕画面就往哪边移）",
     pending: "待检测", ultra: "原生极清", good: "高清", warning: "低于原生",
     noSelection: "未选择作品", stageEmpty: "尚未选择作品", missingRaw: "原图已移动或删除",
     all: "全部", searchPh: "搜索 5K+ 关键词，如 aurora / tokyo…", searchBtn: "搜索",
@@ -43,10 +43,10 @@ const I18N = {
     modePan: "Pan Image", modeAlign: "Calibrate", alignPattern: "Test Grid", alignPatternOn: "Grid Live", alignReset: "Reset",
     zoom: "Zoom", reset: "Reset", apply: "Apply to Displays", applying: "Applying…",
     stConnect: "Connecting…", stSlicing: "Slicing…", stApplying: "Applying…",
-    tCalPattern: "Alignment grid applied: drag or use arrow keys — match gold line for height, diagonals for bezel gap",
+    tCalPattern: "Alignment grid applied: drag a display or press arrow keys to shift its picture directly — match gold line for height, diagonals for bezel gap",
     tCalSaved: "Calibration saved — click Apply to update wallpaper",
     slowProxyHint: " · slow proxy, switch node for faster apply",
-    alignReadout: (idx, sx, sy) => "Display " + idx + " · Gap X " + sx + " · Height Y " + sy + " (live sync)",
+    alignReadout: (idx, sx, sy) => "Display " + idx + " · Picture Shift " + sx + " · " + sy + " (drag direction = real screen shift)",
     pending: "Pending", ultra: "Native Sharp", good: "HD", warning: "Below Native",
     noSelection: "No Wallpaper Selected", stageEmpty: "Select a wallpaper", missingRaw: "Source image missing",
     all: "All", searchPh: "Search 5K+ keywords, e.g. aurora / tokyo…", searchBtn: "Search",
@@ -242,7 +242,8 @@ function updateAlignHint() {
   const idx = clip(activeMonitor, 0, topology.monitors.length - 1);
   const m = topology.monitors[idx];
   const o = monitorOffsets[m.id] || {dx:0, dy:0};
-  const sx = (o.dx >= 0 ? "+" : "") + o.dx, sy = (o.dy >= 0 ? "+" : "") + o.dy;
+  const sx = o.dx === 0 ? (lang === "en" ? "H 0" : "水平 0") : (o.dx > 0 ? (lang === "en" ? "Left " : "左 ") + o.dx : (lang === "en" ? "Right " : "右 ") + (-o.dx));
+  const sy = o.dy === 0 ? (lang === "en" ? "V 0" : "垂直 0") : (o.dy > 0 ? (lang === "en" ? "Up " : "上 ") + o.dy : (lang === "en" ? "Down " : "下 ") + (-o.dy));
   $("align-hint").textContent = L().alignReadout(String(idx + 1).padStart(2, "0"), sx, sy);
   Array.from($("stage").children).forEach((el, i) => el.classList.toggle("active-monitor", i === idx));
 }
@@ -254,6 +255,7 @@ function setAlignMode(on) {
   $("stage").classList.toggle("align-mode", on);
   if (topology && activeMonitor >= topology.monitors.length) activeMonitor = topology.monitors.length - 1;
   updateAlignHint();
+  redraw();
   if (!on && wasCal) {
     calPatternActive = false;
     updateAlignHint();
@@ -315,21 +317,27 @@ function setupTopology(top) {
 }
 function geometry() {
   const t = topology, fit = $("fit");
-  const display = Math.min(fit.clientWidth/t.width, fit.clientHeight/t.height);
+  const raw = (alignMode && t.raw_monitors && t.raw_monitors.length === t.monitors.length) ? t.raw_monitors : t.monitors;
+  const rl = Math.min(...raw.map(m => m.left)), rt = Math.min(...raw.map(m => m.top));
+  const rw = Math.max(...raw.map(m => m.right)) - rl, rh = Math.max(...raw.map(m => m.bottom)) - rt;
+  const display = Math.min(fit.clientWidth / rw, fit.clientHeight / rh);
   const scale = selected ? Math.max(t.width/selected.width,t.height/selected.height)*crop.zoom : 1;
-  return {display, scale, w:(selected?.width||0)*scale, h:(selected?.height||0)*scale};
+  return {display, scale, w:(selected?.width||0)*scale, h:(selected?.height||0)*scale, frameLeft:rl, frameTop:rt, frameW:rw, frameH:rh, frames:raw};
 }
 function draw() {
   frame = 0;
   if (!topology) return;
-  const t = topology, {display:d,scale,w,h} = geometry(), stage = $("stage");
-  stage.style.width = t.width*d + "px";
-  stage.style.height = t.height*d + "px";
+  const t = topology, {display:d,scale,w,h,frameLeft,frameTop,frameW,frameH,frames} = geometry(), stage = $("stage");
+  stage.style.width = frameW*d + "px";
+  stage.style.height = frameH*d + "px";
   const x = (t.width-w)*(1-crop.offset_x)/2, y = (t.height-h)*(1-crop.offset_y)/2;
   t.monitors.forEach((m,i) => {
-    const rect = stage.children[i], img = rect.firstChild, l = m.left-t.left, top = m.top-t.top;
-    Object.assign(rect.style,{left:l*d+"px",top:top*d+"px",width:(m.right-m.left)*d+"px",height:(m.bottom-m.top)*d+"px"});
-    Object.assign(img.style,{width:w*d+"px",height:h*d+"px",left:(x-l)*d+"px",top:(y-top)*d+"px"});
+    const fm = frames[i] || m;
+    const rect = stage.children[i], img = rect.firstChild;
+    const fl = fm.left - frameLeft, ftop = fm.top - frameTop;
+    const cl = m.left - t.left, ctop = m.top - t.top;
+    Object.assign(rect.style,{left:fl*d+"px",top:ftop*d+"px",width:(fm.right-fm.left)*d+"px",height:(fm.bottom-fm.top)*d+"px"});
+    Object.assign(img.style,{width:w*d+"px",height:h*d+"px",left:(x-cl)*d+"px",top:(y-ctop)*d+"px"});
   });
   let ratio = 1/scale;
   if (selected && t.native_monitors && t.native_monitors.length === t.monitors.length) {
@@ -852,6 +860,7 @@ stage.onpointerdown=e=>{
     const cur = monitorOffsets[id] || {dx:0, dy:0};
     dragging={kind:"align",id:e.pointerId,x:e.clientX,y:e.clientY,monId:id,startDx:cur.dx,startDy:cur.dy,display:geometry().display};
     updateAlignHint();
+    stage.focus({preventScroll: true});
     stage.setPointerCapture(e.pointerId);stage.classList.add("drag");
     return;
   }
@@ -862,8 +871,10 @@ stage.onpointerdown=e=>{
 stage.onpointermove=e=>{
   if (dragging?.id!==e.pointerId) return;
   if (dragging.kind==="align") {
-    const dx = clip(Math.round(dragging.startDx + (e.clientX - dragging.x) / dragging.display), -800, 800);
-    const dy = clip(Math.round(dragging.startDy + (e.clientY - dragging.y) / dragging.display), -800, 800);
+    // Direct picture manipulation: dragging UP/DOWN/LEFT/RIGHT moves the actual wallpaper on that
+    // physical screen in the exact same direction (crop offset moves opposite to picture shift).
+    const dx = clip(Math.round(dragging.startDx - (e.clientX - dragging.x) / dragging.display), -800, 800);
+    const dy = clip(Math.round(dragging.startDy - (e.clientY - dragging.y) / dragging.display), -800, 800);
     monitorOffsets[dragging.monId] = {dx, dy};
     recomputeTopologyFromOffsets();
     redraw();
@@ -893,7 +904,7 @@ stage.addEventListener("wheel",e=>{
 stage.onkeydown=e=>{
   if (alignMode && topology) {
     const step = e.shiftKey ? 1 : 4;
-    const delta={ArrowLeft:[-step,0],ArrowRight:[step,0],ArrowUp:[0,-step],ArrowDown:[0,step]}[e.key];
+    const delta={ArrowLeft:[step,0],ArrowRight:[-step,0],ArrowUp:[0,step],ArrowDown:[0,-step]}[e.key];
     if (!delta) return;
     e.preventDefault();
     const id = (topology.raw_monitors || topology.monitors)[activeMonitor].id;
