@@ -683,7 +683,10 @@ document.querySelectorAll(".tab").forEach(b=>b.onclick = act(()=>loadView(b.data
 $("refresh").onclick = act(async()=>{
   if (busyRefresh) return;
   busyRefresh=true; $("refresh").disabled=true; $("refresh").classList.add("spinning");
-  try { await loadView("daily",null,true); } finally { busyRefresh=false; $("refresh").disabled=false; $("refresh").classList.remove("spinning"); }
+  try {
+    if (view === "discover") await runSearch(activeCat, activeQuery);
+    else await loadView("daily",null,true);
+  } finally { busyRefresh=false; $("refresh").disabled=false; $("refresh").classList.remove("spinning"); }
 });
 $("favorite").onclick = act(()=>favorite(selected));
 async function applyItem(item) {

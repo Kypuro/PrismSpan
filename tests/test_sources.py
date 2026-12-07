@@ -176,3 +176,35 @@ def test_category_search_uses_seed_and_stays_infinite_and_transient_error_allows
     err_lib = Library(store, request=lambda *_: (_ for _ in ()).throw(OSError("timeout")))
     err_res = err_lib.search("aurora", (3580, 1616), page=2)
     assert err_res["has_more"] is True and err_res["notice"]
+
+
+def test_discover_deprioritizes_recently_seen_and_varies_queries(store):
+    batch_no = [0]
+    seen_queries = []
+
+    def request(url, limit):
+        if "wallhaven.cc/api/v1/search?" in url:
+            q = parse_qs(urlsplit(url).query).get("q", [""])[0]
+            if q:
+                seen_queries.append(q)
+            batch_no[0] += 1
+            n = batch_no[0]
+            # Always include 10 repeated IDs ("dup0".."dup9") plus 10 brand-new IDs per call
+            rows = [
+                {"id": f"dup{i}", "path": f"https://w.wallhaven.cc/full/dup{i}.jpg", "dimension_x": 5120, "dimension_y": 2880}
+                for i in range(10)
+            ] + [
+                {"id": f"new{n}_{i}", "path": f"https://w.wallhaven.cc/full/new{n}_{i}.jpg", "dimension_x": 5120, "dimension_y": 2880}
+                for i in range(10)
+            ]
+            return json.dumps({"meta": {"last_page": 5}, "data": rows}).encode()
+        return b"{}"
+
+    lib = Library(store, request=request)
+    first = lib.search("", (3580, 1616), category="nature", page=1)
+    first_ids = {i["id"] for i in first["items"]}
+    second = lib.search("", (3580, 1616), category="nature", page=1)
+    second_ids = {i["id"] for i in second["items"]}
+    # Second entry into the same category must pick a different sub-query and avoid repeating first-visit items!
+    assert len(set(seen_queries)) >= 2
+    assert not (first_ids & second_ids)

@@ -22,12 +22,37 @@ MAX_BYTES = 96 * 1024 * 1024
 FORMATS = {"JPEG": ".jpg", "PNG": ".png", "WEBP": ".webp", "BMP": ".bmp"}
 ONLINE_ORIGINS = {"wallhaven", "wikimedia", "nasa"}
 QUERIES = {
-    "nature": ["mountain lake", "night mountains", "forest mist", "aurora", "glacier", "ocean cliff", "autumn valley", "desert dusk"],
-    "pattern": ["minimalism dark", "abstract minimalism", "geometric dark", "topographic", "dark waves", "minimalist architecture"],
-    "anime": ["anime landscape", "anime scenery", "clouds", "sunset sky", "anime city", "starry sky", "illustration"],
-    "space": ["nebula", "milky way", "galaxy", "deep space", "earth orbit", "lunar"],
-    "city": ["night city", "cyberpunk rain", "tokyo night", "architecture minimalism", "bridge fog", "skyline dusk"],
-    "art": ["concept art landscape", "sci-fi landscape", "digital art scenery", "surreal mountains", "fantasy landscape"],
+    "nature": [
+        "mountain lake", "night mountains", "forest mist", "aurora", "glacier", "ocean cliff",
+        "autumn valley", "desert dusk", "alpine peaks", "waterfall forest", "fjord",
+        "volcano night", "canyon sunset", "snowy pine", "coastline aerial", "meadow fog",
+    ],
+    "pattern": [
+        "minimalism dark", "abstract minimalism", "geometric dark", "topographic", "dark waves",
+        "minimalist architecture", "3d abstract", "fluid art dark", "gradient minimalism",
+        "monochrome architecture", "abstract landscape", "dark texture", "neon lines dark", "low poly landscape",
+    ],
+    "anime": [
+        "anime landscape", "anime scenery", "clouds", "sunset sky", "anime city", "starry sky",
+        "illustration", "makoto shinkai", "cyberpunk anime", "anime night", "japanese street anime",
+        "floating island", "anime ocean", "anime forest", "anime train", "fantasy anime scenery",
+    ],
+    "space": [
+        "nebula", "milky way", "galaxy", "deep space", "earth orbit", "lunar",
+        "astronaut", "black hole", "planet horizon", "solar eclipse", "cosmos",
+        "space station", "starfield", "mars landscape",
+    ],
+    "city": [
+        "night city", "cyberpunk rain", "tokyo night", "architecture minimalism", "bridge fog",
+        "skyline dusk", "hong kong night", "shibuya rain", "aerial city night",
+        "modern architecture", "european street", "neon alley", "urban sunset", "train station night",
+    ],
+    "art": [
+        "concept art landscape", "sci-fi landscape", "digital art scenery", "surreal mountains",
+        "fantasy landscape", "matte painting", "futuristic city", "epic landscape art",
+        "ruins concept art", "environment design", "synthwave landscape", "painterly landscape",
+        "floating castle", "solarpunk",
+    ],
 }
 LABELS = {
     "nature": "自然风光",
@@ -194,6 +219,8 @@ class Library:
         self._inflight_lock = threading.Lock()
         self._progress = {}
         self._progress_lock = threading.Lock()
+        self._discover_seen = []
+        self._recent_queries = {}
         # Only 1 speculative background prefetch at a time so slow proxies are never saturated.
         self._prefetch_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="prefetch")
         self.raw, self.previews = store.root / "raw", store.root / "previews"
@@ -653,11 +680,32 @@ class Library:
                 self._cooldowns["nasa"] = time.monotonic() + 300
         return added
 
+    def _pick_category_query(self, category):
+        pool = list(QUERIES.get(category) or ["landscape"])
+        recent = self._recent_queries.get(category, [])
+        fresh = [q for q in pool if q not in recent]
+        chosen = self.selection.choice(fresh or pool)
+        limit = max(1, min(8, len(pool) - 1))
+        self._recent_queries[category] = [*[q for q in recent if q != chosen], chosen][-limit:]
+        return chosen
+
+    def _recent_seen_set(self, state):
+        return set(self._discover_seen) | set(state.get("daily", {}).get("seen", []))
+
+    def _record_discover_seen(self, ids):
+        if not ids:
+            return
+        self._discover_seen = list(dict.fromkeys([*self._discover_seen, *ids]))[-400:]
+        with self.store.edit() as state:
+            if state["daily"]:
+                prev_seen = list(state["daily"].get("seen", []))
+                state["daily"]["seen"] = list(dict.fromkeys([*prev_seen, *ids]))[-400:]
+
     def _fetch_wallhaven(self, category, floor, quota, seen_remote, blocked, deadline):
         if quota <= 0 or time.monotonic() < self.retry_at:
             return 0, ("请求受限，暂用本地图库" if time.monotonic() < self.retry_at else "")
         orient = self._effective_orientation(self.store.read(), floor)
-        q = self.selection.choice(QUERIES[category])
+        q = self._pick_category_query(category)
         seed = uuid4().hex[:6]
         params = {"q": q, "categories": "010" if category == "anime" else "100",
                   "purity": "100", "sorting": "random", "seed": seed,
@@ -714,29 +762,39 @@ class Library:
         except (OSError, ValueError, KeyError, TypeError):
             return added, "在线精选暂不可用，已读取本地图库"
 
-    def _online(self, floor, blocked, weights):
+    def _online(self, floor, blocked, weights, diverse=False, total_quota=10):
         known = self.store.read()["items"]
         seen_remote = {i.get("remote") for i in known.values() if i.get("remote") and item_available(i)}
         categories = [c for c in WEIGHTS if weights.get(c, 0) > 0]
-        self.selection.shuffle(categories)
-        categories.sort(key=lambda c: -weights.get(c, 0))
-        chosen = categories[:3]
+        if diverse and len(categories) > 3:
+            # Weighted random sampling without replacement so Discover spans all enabled categories.
+            pool = list(categories)
+            chosen = []
+            while pool and len(chosen) < 3:
+                w = [max(0.05, weights.get(c, 0.1)) for c in pool]
+                pick = self.selection.choices(pool, w)[0]
+                chosen.append(pick)
+                pool.remove(pick)
+        else:
+            self.selection.shuffle(categories)
+            categories.sort(key=lambda c: -weights.get(c, 0))
+            chosen = categories[:3]
         total_weight = sum(weights.get(c, 0) for c in chosen) or 1.0
-        deadline = time.monotonic() + 6
+        deadline = time.monotonic() + (8 if diverse else 6)
         pool = ThreadPoolExecutor(max_workers=4)
         tasks = []
         try:
             for category in chosen:
-                quota = max(2, round(10 * weights.get(category, 0) / total_weight))
+                quota = max(2, round(total_quota * weights.get(category, 0) / total_weight))
                 tasks.append(pool.submit(self._fetch_wallhaven, category, floor, quota, seen_remote, blocked, deadline))
                 if category in WIKIMEDIA_CATS and self.selection.random() < 0.65:
-                    tasks.append(pool.submit(self._fetch_wikimedia, category, floor, 2, seen_remote, blocked, deadline))
+                    tasks.append(pool.submit(self._fetch_wikimedia, category, floor, 3 if diverse else 2, seen_remote, blocked, deadline))
                 if category == "space" and self.selection.random() < 0.65:
-                    tasks.append(pool.submit(self._fetch_nasa, floor, 2, seen_remote, blocked, deadline))
+                    tasks.append(pool.submit(self._fetch_nasa, floor, 3 if diverse else 2, seen_remote, blocked, deadline))
             any_added = 0
             wh_error = ""
             try:
-                for fut in as_completed(tasks, timeout=5.5):
+                for fut in as_completed(tasks, timeout=7.5 if diverse else 5.5):
                     res = fut.result()
                     if isinstance(res, tuple):
                         got, err = res
@@ -821,19 +879,26 @@ class Library:
             s = self.store.read()
             prev = s["daily"]
             old = list(prev.get("ids", []))
-            prev_seen = list(prev.get("seen", []))[-160:]
-            seen = set(prev_seen) | set(old)
-            note = self._online(floor, seen | set(s["dismissed"]), s["weights"])
+            before_keys = set(s["items"].keys())
+            seen = self._recent_seen_set(s) | set(old)
+            note = self._online(floor, seen | set(s["dismissed"]), s["weights"], diverse=True, total_quota=18)
             s = self.store.read()
             eligible = self._eligible(s, floor)
-            candidates = [k for k in eligible if k not in seen]
+            fresh_online = [k for k in eligible if k not in before_keys and k not in seen]
+            older_unseen = [k for k in eligible if k in before_keys and k not in seen]
+            self.selection.shuffle(fresh_online)
+            self.selection.shuffle(older_unseen)
             existing_hashes = [int(s["items"][k]["dhash"], 16) for k in seen if k in s["items"] and s["items"][k].get("dhash")]
-            added = self._pick_unique(candidates, eligible, s["weights"], existing_hashes, 12)
-            if added:
-                merged = list(dict.fromkeys([*old, *added]))[-120:]
-                updated_seen = list(dict.fromkeys([*prev_seen, *added]))[-240:]
-                with self.store.edit() as state:
-                    state["daily"] = {"date": today, "floor": list(floor), "ids": merged, "seen": updated_seen}
+            added = self._pick_unique(fresh_online, eligible, s["weights"], existing_hashes, 18)
+            if len(added) < 18:
+                remaining = [k for k in older_unseen if k not in added]
+                added.extend(self._pick_unique(remaining, eligible, s["weights"], existing_hashes, 18 - len(added)))
+            if len(added) < 6:
+                fallback = [k for k in eligible if k not in added]
+                self.selection.shuffle(fallback)
+                added.extend(fallback[: 12 - len(added)])
+            self.selection.shuffle(added)
+            self._record_discover_seen(added)
             s = self.store.read()
             return {"items": [public(eligible[k], s) for k in added], "notice": note, "date": today}
 
@@ -856,11 +921,10 @@ class Library:
         page = max(1, min(50, int(page or 1)))
         if not keyword and category not in WEIGHTS:
             return self.daily(floor, False)
-        # Category browsing (no keyword) explores an effectively infinite random pool via fresh seeds;
+        # Category browsing (no keyword) truly randomizes every entry via non-repeating sub-queries + fresh seeds;
         # keyword search paginates deterministically by favorites.
         if not keyword:
-            pool_queries = list(QUERIES[category])
-            en_q = pool_queries[(page - 1) % len(pool_queries)] if page <= len(pool_queries) else self.selection.choice(pool_queries)
+            en_q = self._pick_category_query(category)
         else:
             en_q = self._translate_query(keyword)
         cats_flag = "010" if category == "anime" else ("111" if not category else "100")
@@ -929,9 +993,10 @@ class Library:
         def search_wikimedia():
             if category == "anime" or time.monotonic() < self._cooldowns.get("wikimedia", 0):
                 return []
+            wm_offset = ((page - 1) * 15) if keyword else self.selection.randint(0, 60)
             params = urlencode({
                 "action": "query", "generator": "search", "gsrnamespace": "6",
-                "gsrsearch": en_q, "gsrlimit": "15", "gsroffset": str((page - 1) * 15),
+                "gsrsearch": en_q, "gsrlimit": "15", "gsroffset": str(wm_offset),
                 "prop": "imageinfo", "iiprop": "url|size|mime", "iiurlwidth": "1280", "format": "json",
             })
             ids = []
@@ -940,6 +1005,8 @@ class Library:
                 if not isinstance(result, dict):
                     return []
                 pages = list((result.get("query") or {}).get("pages", {}).values())
+                if not keyword:
+                    self.selection.shuffle(pages)
                 for page_obj in pages:
                     ii = (page_obj.get("imageinfo") or [{}])[0]
                     w, h, mime, url = int(ii.get("width") or 0), int(ii.get("height") or 0), ii.get("mime", ""), ii.get("url", "")
@@ -969,8 +1036,11 @@ class Library:
         finally:
             pool.shutdown(wait=False, cancel_futures=True)
 
-        if not keyword and wh_ok and len(found) < 12:
-            # Fallback to broad category search (no sub-keyword) so category browsing never runs dry.
+        s = self.store.read()
+        recent_seen = self._recent_seen_set(s) if not keyword else set()
+        unseen_found = [k for k in found if k not in recent_seen]
+        if not keyword and wh_ok and len(unseen_found) < 12:
+            # Fallback to broad category search (no sub-keyword) so category browsing always surfaces fresh picks.
             found.extend(search_wallhaven(floor[0], floor[1], query_str=""))
         elif keyword and len(found) < 12 and (min_w < floor[0] or min_h < floor[1]):
             found.extend(search_wallhaven(min_w, min_h))
@@ -984,7 +1054,9 @@ class Library:
                      and it["width"] >= min_w and it["height"] >= min_h
                      and (not category or it["category"] == category)
                      and (not kw_low or kw_low in it["title"].lower() or kw_low in it["category"].lower())]
-        seen_ids, seen_hashes, unique = set(), [], []
+        if not keyword:
+            self.selection.shuffle(found)
+        seen_ids, seen_hashes, unique_fresh, unique_old = set(), [], [], []
         for k in found:
             if k in seen_ids or k not in items_map or k in s["dismissed"]:
                 continue
@@ -994,9 +1066,13 @@ class Library:
             seen_ids.add(k)
             if dh and int(dh, 16) not in (0, 0xFFFFFFFFFFFFFFFF):
                 seen_hashes.append(int(dh, 16))
-            unique.append(k)
-            if len(unique) >= 30:
-                break
+            if not keyword and k in recent_seen:
+                unique_old.append(k)
+            else:
+                unique_fresh.append(k)
+        unique = (unique_fresh if len(unique_fresh) >= 8 or keyword else [*unique_fresh, *unique_old])[:30]
+        if not keyword:
+            self._record_discover_seen(unique)
         note = (" · ".join(notes) + ("，已展示可用结果" if unique else "，请稍后重试")) if notes else ""
         # Category browsing uses fresh random seeds and is effectively infinite; keyword search only
         # ends when Wallhaven cleanly reports the final page without transient errors.
