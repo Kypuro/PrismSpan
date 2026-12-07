@@ -18,6 +18,7 @@ const I18N = {
     loading: "正在为你精选高分辨率壁纸…", loadMore: "加载更多作品", loadingMore: "正在加载更多…", allLoaded: "已加载全部结果",
     importBtn: "导入图片", dblHint: "双击直接上屏", quickApply: "直接上屏", favAdd: "收藏当前构图", favDel: "取消收藏", dismiss: "不再推荐", removeApplied: "移出已用历史",
     refreshTip: "换一批精选", undoTip: "撤销上次壁纸", settingsTip: "设置",
+    modalCloseTip: "关闭预览 (Esc)", modalPrevTip: "上一张", modalNextTip: "下一张",
     settingsTitle: "设置", secDesktop: "桌面", secWeights: "精选偏好", secNet: "网络", secStore: "存储",
     optOrient: "画面方向", optPpiAlign: "物理尺寸对齐 (PPI 补偿)", orientOpts: {auto:"自动适配屏幕", landscape:"仅横屏", portrait:"仅竖屏", all:"不限方向"},
     optRotate: "每日自动轮换", optSource: "轮换来源", optStartup: "登录 Windows 时启动",
@@ -52,6 +53,7 @@ const I18N = {
     loading: "Curating high-resolution wallpapers…", loadMore: "Load More", loadingMore: "Loading…", allLoaded: "All Results Loaded",
     importBtn: "Import Images", dblHint: "Double-click to apply", quickApply: "Apply now", favAdd: "Save to Favorites", favDel: "Remove Favorite", dismiss: "Hide from picks", removeApplied: "Remove from history",
     refreshTip: "Refresh picks", undoTip: "Undo last wallpaper", settingsTip: "Settings",
+    modalCloseTip: "Close preview (Esc)", modalPrevTip: "Previous wallpaper", modalNextTip: "Next wallpaper",
     settingsTitle: "Settings", secDesktop: "Desktop", secWeights: "Curated Weights", secNet: "Network", secStore: "Storage",
     optOrient: "Orientation Filter", optPpiAlign: "Physical Size Match (PPI)", orientOpts: {auto:"Auto-match Displays", landscape:"Landscape Only", portrait:"Portrait Only", all:"All Orientations"},
     optRotate: "Daily Auto-Rotate", optSource: "Rotation Source", optStartup: "Launch at Windows Login",
@@ -82,6 +84,7 @@ let alignMode = false, activeMonitor = 1, monitorOffsets = {}, calPatternActive 
 let busyMore = false, masonryCols = [], masonryHeights = [], masonryColCount = 0;
 let idleTimer = null, idlePrefetches = 0, lastMoreAt = 0, activeCat = "", activeQuery = "";
 let searchPage = 1, searchHasMore = true, prefetchTimer = null, stageUpgradeImg = null;
+let previewModalOpen = false;
 
 function element(tag, cls, value) {
   const el = document.createElement(tag);
@@ -175,6 +178,9 @@ function applyLanguage() {
   $("reset").replaceChildren($("reset").querySelector("i"), document.createTextNode(t.reset));
   $("apply").lastElementChild.textContent = pendingApply ? t.applying : t.apply;
   $("refresh").title = t.refreshTip; $("undo").title = t.undoTip; $("settings").title = t.settingsTip;
+  if ($("modal-close")) { $("modal-close").title = t.modalCloseTip; $("modal-close").setAttribute("aria-label", t.modalCloseTip); }
+  if ($("modal-prev")) { $("modal-prev").title = t.modalPrevTip; $("modal-prev").setAttribute("aria-label", t.modalPrevTip); }
+  if ($("modal-next")) { $("modal-next").title = t.modalNextTip; $("modal-next").setAttribute("aria-label", t.modalNextTip); }
   $("search-input").placeholder = t.searchPh;
   $("search-form").querySelector("button").textContent = t.searchBtn;
   $("gallery-loading").textContent = t.loading;
@@ -417,7 +423,54 @@ function showSelection() {
   $("stage-empty").textContent = i ? t.missingRaw : t.stageEmpty;
   ambient(thumbUrl); redraw();
 }
-function select(item) {
+function isWorkspaceScrolledOut() {
+  const slot = $("workspace-slot");
+  if (!slot) return false;
+  return slot.getBoundingClientRect().bottom < 96;
+}
+function updateModalNav() {
+  if (!previewModalOpen) return;
+  const idx = items.findIndex(i => i.id === selected?.id);
+  $("modal-prev").disabled = idx <= 0;
+  $("modal-next").disabled = idx < 0 || idx >= items.length - 1;
+}
+function openPreviewModal() {
+  if (previewModalOpen) { updateModalNav(); return; }
+  const slot = $("workspace-slot"), ws = $("workspace");
+  slot.style.minHeight = ws.offsetHeight + "px";
+  previewModalOpen = true;
+  $("workspace-backdrop").hidden = false;
+  $("modal-close").hidden = false;
+  $("modal-prev").hidden = items.length <= 1;
+  $("modal-next").hidden = items.length <= 1;
+  ws.classList.add("modal-open");
+  document.body.style.overflow = "hidden";
+  updateModalNav();
+  redraw();
+}
+function closePreviewModal() {
+  if (!previewModalOpen) return;
+  const slot = $("workspace-slot"), ws = $("workspace");
+  previewModalOpen = false;
+  ws.classList.remove("modal-open");
+  $("workspace-backdrop").hidden = true;
+  $("modal-close").hidden = true;
+  $("modal-prev").hidden = true;
+  $("modal-next").hidden = true;
+  slot.style.minHeight = "";
+  document.body.style.overflow = "";
+  redraw();
+}
+function stepModalItem(delta) {
+  if (!previewModalOpen || !items.length) return;
+  const idx = items.findIndex(i => i.id === selected?.id);
+  const nextIdx = idx + delta;
+  if (nextIdx >= 0 && nextIdx < items.length) {
+    select(items[nextIdx]);
+    updateModalNav();
+  }
+}
+function select(item, opts = {}) {
   flushWheelSave();
   const prevId = selected?.id;
   selected = item; crop = {...base(), ...item?.crop};
@@ -448,6 +501,11 @@ function select(item) {
     }
   } else {
     renderGrid();
+  }
+  if (opts.fromUserClick && item && isWorkspaceScrolledOut()) {
+    openPreviewModal();
+  } else if (previewModalOpen) {
+    updateModalNav();
   }
 }
 function saveCrop() {
@@ -527,7 +585,7 @@ function buildTile(i) {
   if (current) { const tick = element("span","selected-tick"); tick.append(icon("check")); art.append(tick); }
   btn.append(art);
   btn.title = i.available ? i.width + " × " + i.height + (i.applied_at ? " · " + formatAppliedTime(i.applied_at) : "") + " · " + L().dblHint : i.title;
-  btn.onclick = () => select(i);
+  btn.onclick = () => select(i, {fromUserClick: true});
   btn.ondblclick = act(() => applyItem(i));
   tile.append(btn);
   const quick = element("div","quick");
@@ -679,7 +737,19 @@ async function loadView(next, preferred=null, refresh=false) {
     if (n === ticket) $("gallery-loading").hidden = true;
   }
 }
-document.querySelectorAll(".tab").forEach(b=>b.onclick = act(()=>loadView(b.dataset.view)));
+document.querySelectorAll(".tab").forEach(b=>b.onclick = act(()=>{ closePreviewModal(); return loadView(b.dataset.view); }));
+$("workspace-backdrop").onclick = closePreviewModal;
+$("modal-close").onclick = closePreviewModal;
+$("modal-prev").onclick = () => stepModalItem(-1);
+$("modal-next").onclick = () => stepModalItem(1);
+window.addEventListener("keydown", e => {
+  if (!previewModalOpen) return;
+  if (e.key === "Escape") { e.preventDefault(); closePreviewModal(); }
+  else if (document.activeElement !== $("stage")) {
+    if (e.key === "ArrowLeft") { e.preventDefault(); stepModalItem(-1); }
+    else if (e.key === "ArrowRight") { e.preventDefault(); stepModalItem(1); }
+  }
+});
 $("refresh").onclick = act(async()=>{
   if (busyRefresh) return;
   busyRefresh=true; $("refresh").disabled=true; $("refresh").classList.add("spinning");

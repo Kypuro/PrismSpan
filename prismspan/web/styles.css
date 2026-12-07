@@ -54,3 +54,18 @@ dialog{position:fixed;inset:0 0 0 auto;margin:auto 12px auto auto;width:min(360p
 #drawer input.text-input:focus{border-color:rgba(172,232,217,.5);background:rgba(255,255,255,.09)}
 #stage .monitor img{object-fit:cover}
 .lang-btn{font:600 12px/1 Consolas,monospace;padding:6px 9px;border:1px solid rgba(255,255,255,.14);border-radius:999px;background:rgba(255,255,255,.05);margin-right:4px}
+.workspace-slot{position:relative}
+html{scrollbar-gutter:stable}
+.workspace-backdrop{position:fixed;inset:0;z-index:15;background:rgba(4,7,12,.76);backdrop-filter:blur(14px);animation:fadeIn .16s ease}
+.workspace.modal-open{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);z-index:16;width:min(1260px,calc(100vw - 128px));height:min(700px,calc(100vh - 88px));max-height:calc(100vh - 88px);background:rgba(18,23,29,.94);border-color:rgba(172,232,217,.26);box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 28px 80px rgba(0,0,0,.68);animation:modalPop .18s cubic-bezier(.2,.8,.2,1)}
+.workspace.modal-open .inspector{padding-top:52px}
+.modal-close{position:absolute;top:12px;right:12px;z-index:8;background:rgba(14,19,26,.72);border:1px solid rgba(255,255,255,.16);backdrop-filter:blur(12px)}
+.modal-close:hover:not(:disabled){background:rgba(255,255,255,.18);color:#fff}
+.modal-nav{position:fixed;top:50%;transform:translateY(-50%);z-index:17;width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:rgba(18,23,29,.84);border:1px solid rgba(255,255,255,.18);color:#e6f2ef;backdrop-filter:blur(14px);box-shadow:0 8px 24px rgba(0,0,0,.45);transition:background .15s,border-color .15s,transform .15s}
+.modal-nav:hover:not(:disabled){background:rgba(172,232,217,.22);border-color:rgba(172,232,217,.45);color:#fff}
+.modal-nav i{width:22px;height:22px}
+.modal-prev{left:max(12px,calc(50% - min(630px,50vw - 64px) - 56px))}
+.modal-next{right:max(12px,calc(50% - min(630px,50vw - 64px) - 56px))}
+@media(max-width:780px){.workspace.modal-open{width:calc(100vw - 24px);height:min(640px,calc(100vh - 40px))}.modal-prev{left:8px}.modal-next{right:8px}}
+@keyframes fadeIn{from{opacity:0}to{opacity:1}}
+@keyframes modalPop{from{opacity:0;transform:translate(-50%,-48%) scale(.97)}to{opacity:1;transform:translate(-50%,-50%) scale(1)}}

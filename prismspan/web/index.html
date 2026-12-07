@@ -24,7 +24,12 @@
     </header>
     <main>
       <div class="section-line"><h1>构图工作台</h1><span id="display-status" class="status">正在检测显示器</span></div>
-      <section class="workspace" aria-label="壁纸构图">
+      <div id="workspace-backdrop" class="workspace-backdrop" hidden></div>
+      <button type="button" id="modal-prev" class="modal-nav modal-prev" title="上一张" hidden><i data-icon="chevron-left"></i></button>
+      <button type="button" id="modal-next" class="modal-nav modal-next" title="下一张" hidden><i data-icon="chevron-right"></i></button>
+      <div id="workspace-slot" class="workspace-slot">
+      <section class="workspace" id="workspace" aria-label="壁纸构图">
+        <button type="button" id="modal-close" class="icon-btn modal-close" title="关闭预览 (Esc)" hidden><i data-icon="x"></i></button>
         <div class="stage-pane" id="stage-pane">
           <div class="stage-head">
             <div class="stage-bar">
@@ -53,6 +58,7 @@
             <button id="favorite" class="fav-btn" title="收藏当前构图" disabled><i data-icon="heart"></i></button></div>
         </aside>
       </section>
+      </div>
       <section class="collection">
         <div class="section-line"><div class="gallery-heading"><h2 id="gallery-title">今日精选</h2><span class="count" id="count">0</span></div>
           <div class="collection-actions"><span id="gallery-date" class="digits"></span>
