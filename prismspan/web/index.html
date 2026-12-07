@@ -35,15 +35,62 @@
             <div class="stage-bar">
               <div class="mode-pill" role="group" aria-label="工作台操作模式">
                 <button type="button" class="mode-btn active" id="mode-pan">移动画面</button>
-                <button type="button" class="mode-btn" id="mode-align">校准屏幕</button>
+                <button type="button" class="mode-btn" id="mode-align">实景校准</button>
               </div>
-              <button type="button" class="mode-btn align-pattern" id="align-pattern" hidden>标尺上屏</button>
               <button type="button" class="text-btn align-reset" id="align-reset" hidden>重置校准</button>
-              <span id="align-hint" class="align-hint" hidden>拖动任意屏幕框对齐高度与黑边 · 方向键微调</span>
             </div>
             <span id="canvas-size"></span>
           </div>
           <div id="fit"><div id="stage" aria-label="显示器构图预览"></div><span id="stage-empty" hidden>尚未选择作品</span></div>
+          <div id="cal-wizard" class="cal-wizard" hidden>
+            <div class="cal-head">
+              <div>
+                <h3 id="cal-title">实景跨屏校准</h3>
+                <p id="cal-sub">请直接盯着你桌上的两块真实屏幕操作（无需看软件小框）</p>
+              </div>
+              <div id="cal-targets" class="cal-targets"></div>
+            </div>
+            <div class="cal-steps">
+              <div class="cal-card">
+                <div class="cal-card-head">
+                  <span class="cal-step-badge">1</span>
+                  <strong id="cal-step1-title">对齐上下高度（看真实屏幕上的金色水平线）</strong>
+                  <output id="cal-shift-val" class="digits">0 mm</output>
+                </div>
+                <div class="cal-btn-row">
+                  <button type="button" class="cal-nudge" id="cal-up-big">↑ 上移 10mm</button>
+                  <button type="button" class="cal-nudge" id="cal-up-sm">↑ 微调 2mm</button>
+                  <button type="button" class="cal-nudge" id="cal-down-sm">↓ 微调 2mm</button>
+                  <button type="button" class="cal-nudge" id="cal-down-big">↓ 下移 10mm</button>
+                </div>
+                <input id="cal-shift-range" type="range" min="-150" max="150" step="1" value="0" aria-label="对齐高度偏移">
+                <small id="cal-shift-desc" class="cal-desc">右侧线条比左侧低就点「上移」，比左侧高就点「下移」（键盘 ↑↓ 微调）</small>
+              </div>
+              <div class="cal-card">
+                <div class="cal-card-head">
+                  <span class="cal-step-badge">2</span>
+                  <strong id="cal-step2-title">对齐两屏黑边宽度（看跨过黑边的 45° 蓝/紫斜线）</strong>
+                  <output id="cal-bezel-val" class="digits">0 mm</output>
+                </div>
+                <div class="cal-bezel-row">
+                  <button type="button" class="cal-nudge cal-mini" id="cal-bezel-minus">−1</button>
+                  <input id="cal-bezel-range" type="range" min="0" max="50" step="1" value="0" aria-label="两屏黑边总宽度">
+                  <button type="button" class="cal-nudge cal-mini" id="cal-bezel-plus">+1</button>
+                </div>
+                <div class="cal-presets">
+                  <button type="button" class="chip cal-preset" data-mm="0">0 mm</button>
+                  <button type="button" class="chip cal-preset" data-mm="10">10 mm</button>
+                  <button type="button" class="chip cal-preset" data-mm="16">16 mm</button>
+                  <button type="button" class="chip cal-preset" data-mm="24">24 mm</button>
+                </div>
+              </div>
+            </div>
+            <div class="cal-foot">
+              <button type="button" class="secondary" id="cal-toggle-view">切换看当前壁纸</button>
+              <button type="button" class="text-btn" id="cal-reset-btn">重置为 0</button>
+              <button type="button" class="primary cal-done" id="cal-done"><i data-icon="check"></i><span>完成校准</span></button>
+            </div>
+          </div>
           <span class="stage-corner c1"></span><span class="stage-corner c2"></span>
         </div>
         <aside class="inspector">

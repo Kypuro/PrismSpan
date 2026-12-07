@@ -5,13 +5,26 @@ const I18N = {
     views: {daily:"今日精选", discover:"探索发现", favorites:"我的收藏", applied:"已用历史", local:"本地图库"},
     origins: {seed:"本地精选", local:"本地导入", wallhaven:"Wallhaven", wikimedia:"Wikimedia", nasa:"NASA"},
     studio: "构图工作台", connected: n => n + " 台显示器已连接", detecting: "正在检测显示器",
-    modePan: "移动画面", modeAlign: "校准屏幕", alignPattern: "标尺上屏", alignPatternOn: "标尺已上屏", alignReset: "重置校准",
+    modePan: "移动画面", modeAlign: "实景校准", alignReset: "重置校准",
+    calNeedMulti: "当前仅检测到 1 台显示器，连接多台显示器后可进行跨屏校准",
+    calTitle: "实景跨屏校准", calSub: "请直接盯着桌上的两块真实屏幕操作，无需看软件小框",
+    calStep1V: side => "对齐上下高度（看真实桌面上的金色水平线）",
+    calStep1H: "对齐左右位置（看真实桌面上的垂直对齐线）",
+    calStep2: "对齐中间黑边宽度（看跨过黑边的 45° 蓝/紫斜线）",
+    calUpBig: "↑ 上移 10mm", calUpSm: "↑ 微调 2mm", calDownSm: "↓ 微调 2mm", calDownBig: "↓ 下移 10mm",
+    calLeftBig: "← 左移 10mm", calLeftSm: "← 微调 2mm", calRightSm: "→ 微调 2mm", calRightBig: "→ 右移 10mm",
+    calShiftZero: "尚未偏移（0 mm）· 右侧金线偏低点「上移」，偏高点「下移」（支持键盘 ↑↓）",
+    calShiftUp: (side, mm) => side + "画面已上移 " + mm + " mm（相当于" + side + "物理位置低 " + mm + " mm）",
+    calShiftDown: (side, mm) => side + "画面已下移 " + mm + " mm（相当于" + side + "物理位置高 " + mm + " mm）",
+    calShiftLeft: (side, mm) => side + "画面已左移 " + mm + " mm",
+    calShiftRight: (side, mm) => side + "画面已右移 " + mm + " mm",
+    calSides: {right:"右屏", left:"左屏", bottom:"下屏", top:"上屏"},
+    calShowWp: "切换看当前壁纸", calShowGrid: "切换看标尺线", calResetZero: "重置为 0", calDone: "完成校准",
     zoom: "画面缩放", reset: "复位", apply: "一键上屏", applying: "正在上屏",
     stConnect: "连接下载…", stSlicing: "正在切片…", stApplying: "正在上屏…",
-    tCalPattern: "跨屏标尺已上屏：按桌面真实摆放拖动屏幕框（右侧屏实际更低就往下拖、有黑边就拉开间距）",
+    tCalPattern: "跨屏标尺已上屏：请盯着真实屏幕，先对准金色水平线，再调黑边宽度对准 45° 斜线",
     tCalSaved: "校准已保存，点「一键上屏」即可应用",
     slowProxyHint: " · 代理较慢，切更快节点可秒级上屏",
-    alignReadout: (idx, sx, sy) => "屏幕 " + idx + " · 位置 X " + sx + " · Y " + sy + "（按桌面真实摆放拖动屏幕框 · 方向键微调）",
     pending: "待检测", ultra: "原生极清", good: "高清", warning: "低于原生",
     noSelection: "未选择作品", stageEmpty: "尚未选择作品", missingRaw: "原图已移动或删除",
     all: "全部", searchPh: "搜索 5K+ 关键词，如 aurora / tokyo…", searchBtn: "搜索",
@@ -40,13 +53,26 @@ const I18N = {
     views: {daily:"Today's Picks", discover:"Discover", favorites:"Favorites", applied:"History", local:"Local"},
     origins: {seed:"Curated", local:"Local Import", wallhaven:"Wallhaven", wikimedia:"Wikimedia", nasa:"NASA"},
     studio: "Viewport Studio", connected: n => n + (n === 1 ? " Display Connected" : " Displays Connected"), detecting: "Detecting displays",
-    modePan: "Pan Image", modeAlign: "Calibrate", alignPattern: "Test Grid", alignPatternOn: "Grid Live", alignReset: "Reset",
+    modePan: "Pan Image", modeAlign: "Calibrate", alignReset: "Reset",
+    calNeedMulti: "Connect at least 2 displays to run cross-screen calibration",
+    calTitle: "Real-World Display Calibration", calSub: "Watch your physical monitors directly while adjusting",
+    calStep1V: () => "Align Height (match the gold horizontal line on your real screens)",
+    calStep1H: "Align Horizontal Position (match the vertical grid lines)",
+    calStep2: "Match Bezel Gap (align the 45° blue/purple diagonals across the bezel)",
+    calUpBig: "↑ Up 10mm", calUpSm: "↑ +2mm", calDownSm: "↓ -2mm", calDownBig: "↓ Down 10mm",
+    calLeftBig: "← Left 10mm", calLeftSm: "← 2mm", calRightSm: "→ 2mm", calRightBig: "→ Right 10mm",
+    calShiftZero: "No offset (0 mm) · Click Up if the line looks too low, Down if too high (or use ↑↓ keys)",
+    calShiftUp: (side, mm) => side + " picture shifted UP " + mm + " mm (physical screen sits " + mm + " mm lower)",
+    calShiftDown: (side, mm) => side + " picture shifted DOWN " + mm + " mm (physical screen sits " + mm + " mm higher)",
+    calShiftLeft: (side, mm) => side + " picture shifted LEFT " + mm + " mm",
+    calShiftRight: (side, mm) => side + " picture shifted RIGHT " + mm + " mm",
+    calSides: {right:"Right display", left:"Left display", bottom:"Bottom display", top:"Top display"},
+    calShowWp: "Preview Wallpaper", calShowGrid: "Show Test Grid", calResetZero: "Reset to 0", calDone: "Finish Calibration",
     zoom: "Zoom", reset: "Reset", apply: "Apply to Displays", applying: "Applying…",
     stConnect: "Connecting…", stSlicing: "Slicing…", stApplying: "Applying…",
-    tCalPattern: "Alignment grid applied: drag each display frame to match your physical desk (lower screen → drag down, bezel gap → drag apart)",
+    tCalPattern: "Test grid live on your displays: match the gold line first, then slide bezel width until 45° lines connect",
     tCalSaved: "Calibration saved — click Apply to update wallpaper",
     slowProxyHint: " · slow proxy, switch node for faster apply",
-    alignReadout: (idx, sx, sy) => "Display " + idx + " · Pos X " + sx + " · Y " + sy + " (drag display frame to match physical desk)",
     pending: "Pending", ultra: "Native Sharp", good: "HD", warning: "Below Native",
     noSelection: "No Wallpaper Selected", stageEmpty: "Select a wallpaper", missingRaw: "Source image missing",
     all: "All", searchPh: "Search 5K+ keywords, e.g. aurora / tokyo…", searchBtn: "Search",
@@ -171,8 +197,11 @@ function applyLanguage() {
   document.querySelector("main h1").textContent = t.studio;
   $("mode-pan").textContent = t.modePan;
   $("mode-align").textContent = t.modeAlign;
-  $("align-pattern").textContent = calPatternActive ? t.alignPatternOn : t.alignPattern;
   $("align-reset").textContent = t.alignReset;
+  $("cal-title").textContent = t.calTitle;
+  $("cal-sub").textContent = t.calSub;
+  $("cal-reset-btn").textContent = t.calResetZero;
+  $("cal-done").lastElementChild.textContent = t.calDone;
   const zSpan = document.querySelector(".adjust-title span");
   if (zSpan) zSpan.replaceChildren(zSpan.querySelector("i"), document.createTextNode(t.zoom));
   $("reset").replaceChildren($("reset").querySelector("i"), document.createTextNode(t.reset));
@@ -231,33 +260,133 @@ function applyLanguage() {
   showSelection();
   if (items.length) renderGrid();
 }
+function canvasPxPerMm() {
+  const ppis = topology?.ppi ? Object.values(topology.ppi).filter(v => v > 0) : [];
+  const refPpi = ppis.length ? Math.min(...ppis) : 109;
+  return refPpi / 25.4;
+}
+function calContext() {
+  if (!topology) return null;
+  const raw = topology.raw_monitors || topology.monitors;
+  if (raw.length < 2) return null;
+  let anchorIdx = raw.findIndex(m => m.left === 0 && m.top === 0);
+  if (anchorIdx < 0) anchorIdx = 0;
+  if (activeMonitor < 0 || activeMonitor >= raw.length || activeMonitor === anchorIdx) {
+    activeMonitor = raw.findIndex((_, i) => i !== anchorIdx);
+  }
+  const anchor = raw[anchorIdx], target = raw[activeMonitor];
+  let side = "right";
+  if (target.left >= anchor.right - 20) side = "right";
+  else if (target.right <= anchor.left + 20) side = "left";
+  else if (target.top >= anchor.bottom - 20) side = "bottom";
+  else if (target.bottom <= anchor.top + 20) side = "top";
+  const isHorizontal = side === "right" || side === "left";
+  const bezelSign = (side === "left" || side === "top") ? -1 : 1;
+  return {raw, anchorIdx, targetIdx: activeMonitor, anchor, target, side, isHorizontal, bezelSign, pxPerMm: canvasPxPerMm()};
+}
 function updateAlignHint() {
   const hasOffset = Object.values(monitorOffsets).some(o => o && (o.dx || o.dy));
-  $("align-pattern").hidden = !alignMode;
-  $("align-pattern").classList.toggle("active", calPatternActive);
-  $("align-pattern").textContent = calPatternActive ? L().alignPatternOn : L().alignPattern;
-  $("align-reset").hidden = !alignMode && !hasOffset;
-  $("align-hint").hidden = !alignMode;
-  if (!alignMode || !topology) return;
-  const idx = clip(activeMonitor, 0, topology.monitors.length - 1);
-  const m = topology.monitors[idx];
-  const o = monitorOffsets[m.id] || {dx:0, dy:0};
-  const sx = (o.dx >= 0 ? "+" : "") + o.dx, sy = (o.dy >= 0 ? "+" : "") + o.dy;
-  $("align-hint").textContent = L().alignReadout(String(idx + 1).padStart(2, "0"), sx, sy);
-  Array.from($("stage").querySelectorAll(".monitor")).forEach((el, i) => el.classList.toggle("active-monitor", i === idx));
+  $("align-reset").hidden = alignMode || !hasOffset;
+  if (!alignMode) return;
+  const ctx = calContext();
+  if (!ctx) return;
+  const t = L(), o = monitorOffsets[ctx.target.id] || {dx:0, dy:0};
+  const sideLabel = t.calSides[ctx.side] || ctx.side;
+  // Render target display chips when 2+ displays exist
+  const nmList = topology.native_monitors || ctx.raw;
+  $("cal-targets").replaceChildren(...ctx.raw.map((m, i) => {
+    if (i === ctx.anchorIdx) return null;
+    const nm = nmList[i] || m;
+    const label = (lang === "en" ? "Display " : "调整屏幕 ") + String(i + 1).padStart(2, "0") + " (" + (nm.right - nm.left) + "×" + (nm.bottom - nm.top) + ")";
+    const chip = element("button", "chip" + (i === ctx.targetIdx ? " active" : ""), label);
+    chip.type = "button";
+    chip.onclick = () => { activeMonitor = i; updateAlignHint(); };
+    return chip;
+  }).filter(Boolean));
+  // Step 1: Height (for left/right pair) or horizontal shift (for top/bottom stack)
+  const shiftPx = ctx.isHorizontal ? o.dy : o.dx;
+  const shiftMm = Math.round(shiftPx / ctx.pxPerMm);
+  $("cal-step1-title").textContent = ctx.isHorizontal ? t.calStep1V(sideLabel) : t.calStep1H;
+  $("cal-up-big").textContent = ctx.isHorizontal ? t.calUpBig : t.calLeftBig;
+  $("cal-up-sm").textContent = ctx.isHorizontal ? t.calUpSm : t.calLeftSm;
+  $("cal-down-sm").textContent = ctx.isHorizontal ? t.calDownSm : t.calRightSm;
+  $("cal-down-big").textContent = ctx.isHorizontal ? t.calDownBig : t.calRightBig;
+  $("cal-shift-val").value = (shiftMm > 0 ? "+" : "") + shiftMm + " mm";
+  $("cal-shift-range").value = clip(shiftMm, -150, 150);
+  range($("cal-shift-range"));
+  if (shiftMm === 0) {
+    $("cal-shift-desc").textContent = t.calShiftZero;
+  } else if (ctx.isHorizontal) {
+    $("cal-shift-desc").textContent = shiftMm > 0 ? t.calShiftUp(sideLabel, shiftMm) : t.calShiftDown(sideLabel, -shiftMm);
+  } else {
+    $("cal-shift-desc").textContent = shiftMm > 0 ? t.calShiftLeft(sideLabel, shiftMm) : t.calShiftRight(sideLabel, -shiftMm);
+  }
+  // Step 2: Physical bezel width (mm)
+  const bezelPx = ctx.isHorizontal ? (ctx.bezelSign * o.dx) : (ctx.bezelSign * o.dy);
+  const bezelMm = clip(Math.round(bezelPx / ctx.pxPerMm), 0, 50);
+  $("cal-step2-title").textContent = t.calStep2;
+  $("cal-bezel-val").value = bezelMm + " mm";
+  $("cal-bezel-range").value = bezelMm;
+  range($("cal-bezel-range"));
+  document.querySelectorAll(".cal-preset").forEach(b => b.classList.toggle("active", Number(b.dataset.mm) === bezelMm));
+  $("cal-toggle-view").textContent = calPatternActive ? t.calShowWp : t.calShowGrid;
+}
+function applyCalValues(shiftMm, bezelMm) {
+  const ctx = calContext();
+  if (!ctx) return;
+  const shiftPx = clip(Math.round(shiftMm * ctx.pxPerMm), -800, 800);
+  const bezelPx = clip(Math.round(clip(bezelMm, 0, 50) * ctx.pxPerMm), 0, 800) * ctx.bezelSign;
+  monitorOffsets[ctx.target.id] = ctx.isHorizontal
+    ? {dx: bezelPx, dy: shiftPx}
+    : {dx: shiftPx, dy: bezelPx};
+  recomputeTopologyFromOffsets();
+  updateAlignHint();
+  saveCalibration();
+}
+function nudgeCalShift(deltaMm) {
+  const ctx = calContext();
+  if (!ctx) return;
+  const o = monitorOffsets[ctx.target.id] || {dx:0, dy:0};
+  const curShiftMm = Math.round((ctx.isHorizontal ? o.dy : o.dx) / ctx.pxPerMm);
+  const curBezelMm = clip(Math.round((ctx.isHorizontal ? ctx.bezelSign * o.dx : ctx.bezelSign * o.dy) / ctx.pxPerMm), 0, 50);
+  applyCalValues(clip(curShiftMm + deltaMm, -150, 150), curBezelMm);
+}
+function nudgeCalBezel(deltaMm) {
+  const ctx = calContext();
+  if (!ctx) return;
+  const o = monitorOffsets[ctx.target.id] || {dx:0, dy:0};
+  const curShiftMm = Math.round((ctx.isHorizontal ? o.dy : o.dx) / ctx.pxPerMm);
+  const curBezelMm = clip(Math.round((ctx.isHorizontal ? ctx.bezelSign * o.dx : ctx.bezelSign * o.dy) / ctx.pxPerMm), 0, 50);
+  applyCalValues(curShiftMm, clip(curBezelMm + deltaMm, 0, 50));
 }
 function setAlignMode(on) {
+  if (on && (!topology || topology.monitors.length < 2)) {
+    toast(L().calNeedMulti);
+    return;
+  }
   const wasCal = calPatternActive;
   alignMode = on;
   $("mode-pan").classList.toggle("active", !on);
   $("mode-align").classList.toggle("active", on);
   $("stage").classList.toggle("align-mode", on);
-  if (topology && activeMonitor >= topology.monitors.length) activeMonitor = topology.monitors.length - 1;
+  $("fit").hidden = on;
+  $("cal-wizard").hidden = !on;
+  if (on) {
+    calPatternActive = true;
+    updateAlignHint();
+    act(async () => {
+      await saveQueue;
+      await api("calibration_pattern", {});
+      $("undo").disabled = false;
+      updateAlignHint();
+      toast(L().tCalPattern);
+    })();
+    return;
+  }
   updateAlignHint();
   redraw();
-  if (!on && wasCal) {
+  if (wasCal) {
     calPatternActive = false;
-    updateAlignHint();
     if (selected?.available && selected?.cached && !pendingApply) {
       act(() => applyItem(selected))();
     } else {
@@ -749,6 +878,14 @@ $("modal-close").onclick = closePreviewModal;
 $("modal-prev").onclick = () => stepModalItem(-1);
 $("modal-next").onclick = () => stepModalItem(1);
 window.addEventListener("keydown", e => {
+  if (alignMode && !e.target.matches("input,textarea,select")) {
+    if (e.key === "Escape") { e.preventDefault(); setAlignMode(false); return; }
+    const step = e.ctrlKey ? 10 : e.shiftKey ? 1 : 2;
+    if (e.key === "ArrowUp") { e.preventDefault(); nudgeCalShift(step); return; }
+    if (e.key === "ArrowDown") { e.preventDefault(); nudgeCalShift(-step); return; }
+    if (e.key === "ArrowLeft") { e.preventDefault(); nudgeCalBezel(-1); return; }
+    if (e.key === "ArrowRight") { e.preventDefault(); nudgeCalBezel(1); return; }
+  }
   if (!previewModalOpen) return;
   if (e.key === "Escape") { e.preventDefault(); closePreviewModal(); }
   else if (document.activeElement !== $("stage")) {
@@ -831,21 +968,52 @@ $("zoom").oninput=()=>{crop.zoom=Number($("zoom").value);redraw();};
 $("zoom").onchange=saveCrop;
 $("mode-pan").onclick=()=>setAlignMode(false);
 $("mode-align").onclick=()=>setAlignMode(true);
-$("align-pattern").onclick=act(async()=>{
-  await saveQueue;
-  await api("calibration_pattern",{});
-  calPatternActive = true;
-  $("undo").disabled = false;
-  updateAlignHint();
-  toast(L().tCalPattern);
+$("cal-done").onclick=()=>setAlignMode(false);
+$("cal-up-big").onclick=()=>nudgeCalShift(10);
+$("cal-up-sm").onclick=()=>nudgeCalShift(2);
+$("cal-down-sm").onclick=()=>nudgeCalShift(-2);
+$("cal-down-big").onclick=()=>nudgeCalShift(-10);
+$("cal-shift-range").oninput=()=>{
+  const v = Number($("cal-shift-range").value);
+  $("cal-shift-val").value = (v > 0 ? "+" : "") + v + " mm";
+  range($("cal-shift-range"));
+};
+$("cal-shift-range").onchange=()=>{
+  applyCalValues(Number($("cal-shift-range").value), Number($("cal-bezel-range").value));
+};
+$("cal-bezel-minus").onclick=()=>nudgeCalBezel(-1);
+$("cal-bezel-plus").onclick=()=>nudgeCalBezel(1);
+$("cal-bezel-range").oninput=()=>{
+  $("cal-bezel-val").value = $("cal-bezel-range").value + " mm";
+  range($("cal-bezel-range"));
+};
+$("cal-bezel-range").onchange=()=>{
+  applyCalValues(Number($("cal-shift-range").value), Number($("cal-bezel-range").value));
+};
+document.querySelectorAll(".cal-preset").forEach(btn => {
+  btn.onclick = () => applyCalValues(Number($("cal-shift-range").value), Number(btn.dataset.mm));
 });
-$("align-reset").onclick=act(async()=>{
+$("cal-toggle-view").onclick=act(async()=>{
+  await saveQueue;
+  calPatternActive = !calPatternActive;
+  updateAlignHint();
+  if (calPatternActive) {
+    await api("calibration_pattern", {});
+    $("undo").disabled = false;
+    toast(L().tCalPattern);
+  } else if (selected?.available) {
+    await applyItem(selected);
+  }
+});
+const doResetCalibration = act(async()=>{
   monitorOffsets={};
   const t = await api("calibration",{offsets:{}});
   setupTopology(t);
   toast(L().tAlignReset);
   scheduleLiveAlignSync();
 });
+$("align-reset").onclick = doResetCalibration;
+$("cal-reset-btn").onclick = doResetCalibration;
 const stage=$("stage");
 stage.onpointerdown=e=>{
   if (e.button!==0 || !topology) return;
