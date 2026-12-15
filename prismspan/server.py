@@ -13,12 +13,70 @@ from urllib.parse import parse_qs, urlsplit
 from PIL import Image, UnidentifiedImageError
 
 from .processor import Processor
-from .sources import DownloadCancelled, Library, MAX_BYTES, public
+from .sources import DownloadCancelled, Library, MAX_BYTES, public, source_url_for
 from .store import Store, WEIGHTS
 from .topology import Desktop, apply_monitor_offsets, bounds, clamp, clean_offsets, effective_offsets, normalize_physical_layout
 
 
 WEB = (Path(sys._MEIPASS) / "prismspan" / "web") if getattr(sys, "frozen", False) else Path(__file__).with_name("web")
+
+
+def copy_text_to_clipboard(text):
+    if sys.platform != "win32":
+        raise RuntimeError("系统剪贴板不可用")
+    import ctypes
+    from ctypes import wintypes
+
+    CF_UNICODETEXT = 13
+    GMEM_MOVEABLE = 0x0002
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    user32.OpenClipboard.argtypes = [wintypes.HWND]
+    user32.OpenClipboard.restype = wintypes.BOOL
+    user32.EmptyClipboard.argtypes = []
+    user32.EmptyClipboard.restype = wintypes.BOOL
+    user32.SetClipboardData.argtypes = [wintypes.UINT, wintypes.HANDLE]
+    user32.SetClipboardData.restype = wintypes.HANDLE
+    user32.CloseClipboard.argtypes = []
+    user32.CloseClipboard.restype = wintypes.BOOL
+    kernel32.GlobalAlloc.argtypes = [wintypes.UINT, ctypes.c_size_t]
+    kernel32.GlobalAlloc.restype = wintypes.HGLOBAL
+    kernel32.GlobalLock.argtypes = [wintypes.HGLOBAL]
+    kernel32.GlobalLock.restype = ctypes.c_void_p
+    kernel32.GlobalUnlock.argtypes = [wintypes.HGLOBAL]
+    kernel32.GlobalUnlock.restype = wintypes.BOOL
+    kernel32.GlobalFree.argtypes = [wintypes.HGLOBAL]
+    kernel32.GlobalFree.restype = wintypes.HGLOBAL
+
+    encoded = (str(text) + "\0").encode("utf-16-le")
+    hmem = kernel32.GlobalAlloc(GMEM_MOVEABLE, len(encoded))
+    if not hmem:
+        raise OSError("分配剪贴板内存失败")
+    ptr = kernel32.GlobalLock(hmem)
+    if not ptr:
+        kernel32.GlobalFree(hmem)
+        raise OSError("锁定剪贴板内存失败")
+    try:
+        ctypes.memmove(ptr, encoded, len(encoded))
+    finally:
+        kernel32.GlobalUnlock(hmem)
+    import time
+    opened = False
+    for _ in range(4):
+        if user32.OpenClipboard(None):
+            opened = True
+            break
+        time.sleep(0.02)
+    if not opened:
+        kernel32.GlobalFree(hmem)
+        raise OSError("打开剪贴板失败")
+    try:
+        user32.EmptyClipboard()
+        if not user32.SetClipboardData(CF_UNICODETEXT, hmem):
+            kernel32.GlobalFree(hmem)
+            raise OSError("写入剪贴板失败")
+    finally:
+        user32.CloseClipboard()
 
 
 def windows_startup(enabled):
@@ -174,6 +232,15 @@ class App:
             return self.topology()
         elif action == "calibration_pattern":
             return self.processor.apply_calibration_pattern()
+        elif action == "copy_link":
+            item = self.store.read()["items"].get(body.get("id"))
+            if not item:
+                raise KeyError(body.get("id"))
+            url = source_url_for(item)
+            if not url:
+                raise ValueError("本地图片暂无在线原图链接")
+            copy_text_to_clipboard(url)
+            return {"ok": True, "url": url}
         elif action == "cleanup":
             self.library.clear_cache()
             self.processor.clear_unused_slices()

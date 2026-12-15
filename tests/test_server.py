@@ -118,6 +118,39 @@ def test_csp_allows_all_remote_thumbnail_hosts(app):
         server.server_close()
 
 
+def test_source_url_and_copy_link(app, client, make_image, monkeypatch):
+    import prismspan.server as server_mod
+
+    copied = []
+    monkeypatch.setattr(server_mod, "copy_text_to_clipboard", copied.append)
+
+    local_item = client("/api/import?name=local_only.png", make_image())
+    assert local_item["source_url"] == ""
+    with pytest.raises(HTTPError) as err:
+        client("/api/copy_link", {"id": local_item["id"]})
+    assert err.value.code == 400
+
+    remote_item = app.library.register_remote(
+        "85jxjo", "自然风光 · 85jxjo", 8192, 4608, "nature", "wallhaven",
+        "https://w.wallhaven.cc/full/85/wallhaven-85jxjo.jpg",
+        "https://th.wallhaven.cc/lg/85/85jxjo.jpg",
+    )
+    app.store.favorite(remote_item["id"], True, {})
+    favs = client("/api/favorites")["items"]
+    pub = next(i for i in favs if i["id"] == remote_item["id"])
+    assert pub["source_url"] == "https://w.wallhaven.cc/full/85/wallhaven-85jxjo.jpg"
+    res = client("/api/copy_link", {"id": remote_item["id"]})
+    assert res == {"ok": True, "url": "https://w.wallhaven.cc/full/85/wallhaven-85jxjo.jpg"}
+    assert copied == ["https://w.wallhaven.cc/full/85/wallhaven-85jxjo.jpg"]
+
+    # Legacy wallhaven item without remote_url falls back to wallhaven page link
+    legacy = app.library.ingest(make_image((48, 28)), "legacy_wh", category="nature", origin="wallhaven", remote="abc123")
+    app.store.favorite(legacy["id"], True, {})
+    pub_legacy = next(i for i in client("/api/favorites")["items"] if i["id"] == legacy["id"])
+    assert pub_legacy["source_url"] == "https://wallhaven.cc/w/abc123"
+    assert b"share-2" in client("/icons/share-2.svg")
+
+
 def test_startup_opt_in_and_daily_rotation_once(app, monkeypatch, make_image):
     changes=[]
     monkeypatch.setattr("prismspan.server.windows_startup",changes.append)

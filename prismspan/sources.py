@@ -186,6 +186,15 @@ def item_available(item):
     return (bool(p) and Path(p).is_file()) or bool(item.get("remote_url"))
 
 
+def source_url_for(item):
+    url = str(item.get("remote_url") or "").strip()
+    if url.startswith(("https://", "http://")):
+        return url
+    if item.get("origin") == "wallhaven" and item.get("remote"):
+        return f"https://wallhaven.cc/w/{item['remote']}"
+    return ""
+
+
 def public(item, state):
     use_direct = not state.get("settings", {}).get("proxy", "").strip()
     has_local = bool(item.get("path") and Path(item["path"]).is_file())
@@ -205,7 +214,8 @@ def public(item, state):
             "favorite": item["id"] in state["favorites"],
             "crop": crop,
             "applied_at": int(applied_entry.get("applied_at") or 0) if applied_entry else 0,
-            "thumb_url": thumb, "stage_url": stage}
+            "thumb_url": thumb, "stage_url": stage,
+            "source_url": source_url_for(item)}
 
 
 class Library:

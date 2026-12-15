@@ -30,7 +30,7 @@ const I18N = {
     noSelection: "未选择作品", stageEmpty: "尚未选择作品", missingRaw: "原图已移动或删除",
     all: "全部", searchPh: "搜索 5K+ 关键词，如 aurora / tokyo…", searchBtn: "搜索",
     loading: "正在为你精选高分辨率壁纸…", loadMore: "加载更多作品", loadingMore: "正在加载更多…", allLoaded: "已加载全部结果",
-    importBtn: "导入图片", dblHint: "双击直接上屏", quickApply: "直接上屏", favAdd: "收藏当前构图", favDel: "取消收藏", dismiss: "不再推荐", removeApplied: "移出已用历史",
+    importBtn: "导入图片", dblHint: "双击直接上屏", quickApply: "直接上屏", favAdd: "收藏当前构图", favDel: "取消收藏", shareLink: "复制原壁纸链接", shareNoLink: "本地图片暂无在线链接", dismiss: "不再推荐", removeApplied: "移出已用历史",
     refreshTip: "换一批精选", undoTip: "撤销上次壁纸", settingsTip: "设置",
     modalCloseTip: "关闭预览 (Esc)", modalPrevTip: "上一张", modalNextTip: "下一张",
     settingsTitle: "设置", secDesktop: "桌面", secWeights: "精选偏好", secNet: "网络", secStore: "存储",
@@ -43,7 +43,7 @@ const I18N = {
     empty: {daily:"暂无匹配当前画布的今日精选", discover:"暂未找到匹配的壁纸", favorites:"还没有收藏的构图", applied:"还没有应用过的壁纸", local:"本地图库为空"},
     emptyAct: {favorites:"逛逛今日精选", applied:"逛逛今日精选", discover:"重置筛选", other:"导入本地图片"},
     discoverPrefix: "探索 · ",
-    tFavOn: "已收藏当前构图", tFavOff: "已取消收藏", tDismiss: "已从精选中隐藏", tRemoveApplied: "已移出已用历史",
+    tFavOn: "已收藏当前构图", tFavOff: "已取消收藏", tCopied: "已复制原壁纸链接", tCopyFail: "复制链接失败", tDismiss: "已从精选中隐藏", tRemoveApplied: "已移出已用历史",
     tApplying: t => "正在准备原图并上屏：" + t + "…", tApplied: (n, t) => "已应用到 " + n + " 台显示器：" + t,
     tUndo: "已恢复上次壁纸", tAlignReset: "已重置屏幕位置校准", tSaved: "设置已保存",
     tCleaned: "缓存已清理，收藏、已用历史与本地原图已保留", tAppended: n => "已追加 " + n + " 张新作品", tNoMore: "暂时没有更多新作品",
@@ -79,7 +79,7 @@ const I18N = {
     noSelection: "No Wallpaper Selected", stageEmpty: "Select a wallpaper", missingRaw: "Source image missing",
     all: "All", searchPh: "Search 5K+ keywords, e.g. aurora / tokyo…", searchBtn: "Search",
     loading: "Curating high-resolution wallpapers…", loadMore: "Load More", loadingMore: "Loading…", allLoaded: "All Results Loaded",
-    importBtn: "Import Images", dblHint: "Double-click to apply", quickApply: "Apply now", favAdd: "Save to Favorites", favDel: "Remove Favorite", dismiss: "Hide from picks", removeApplied: "Remove from history",
+    importBtn: "Import Images", dblHint: "Double-click to apply", quickApply: "Apply now", favAdd: "Save to Favorites", favDel: "Remove Favorite", shareLink: "Copy original link", shareNoLink: "Local image has no online link", dismiss: "Hide from picks", removeApplied: "Remove from history",
     refreshTip: "Refresh picks", undoTip: "Undo last wallpaper", settingsTip: "Settings",
     modalCloseTip: "Close preview (Esc)", modalPrevTip: "Previous wallpaper", modalNextTip: "Next wallpaper",
     settingsTitle: "Settings", secDesktop: "Desktop", secWeights: "Curated Weights", secNet: "Network", secStore: "Storage",
@@ -92,7 +92,7 @@ const I18N = {
     empty: {daily:"No picks matching your display canvas", discover:"No matching wallpapers found", favorites:"No saved favorites yet", applied:"No applied wallpapers yet", local:"Local library is empty"},
     emptyAct: {favorites:"Browse Today's Picks", applied:"Browse Today's Picks", discover:"Reset Filters", other:"Import Local Images"},
     discoverPrefix: "Discover · ",
-    tFavOn: "Saved to Favorites", tFavOff: "Removed from Favorites", tDismiss: "Hidden from picks", tRemoveApplied: "Removed from history",
+    tFavOn: "Saved to Favorites", tFavOff: "Removed from Favorites", tCopied: "Copied original wallpaper link", tCopyFail: "Failed to copy link", tDismiss: "Hidden from picks", tRemoveApplied: "Removed from history",
     tApplying: t => "Preparing & applying: " + t + "…", tApplied: (n, t) => "Applied to " + n + " display(s): " + t,
     tUndo: "Restored previous wallpaper", tAlignReset: "Display calibration reset", tSaved: "Settings saved",
     tCleaned: "Cache cleared (favorites, history & local files kept)", tAppended: n => "Loaded " + n + " more wallpapers", tNoMore: "No more wallpapers right now",
@@ -521,6 +521,13 @@ function showSelection() {
   $("dimensions").textContent = i ? i.width + " × " + i.height + " px" + sizeText : "";
   $("apply").disabled = !available || !topology || pendingApply;
   $("favorite").disabled = !i;
+  const shareBtn = $("share");
+  if (shareBtn) {
+    const hasLink = Boolean(i?.source_url);
+    shareBtn.disabled = !hasLink;
+    shareBtn.title = hasLink ? t.shareLink : t.shareNoLink;
+    shareBtn.setAttribute("aria-label", shareBtn.title);
+  }
   $("reset").disabled = $("zoom").disabled = !available;
   toggled($("favorite"), Boolean(i?.favorite));
   $("favorite").title = i?.favorite ? t.favDel : t.favAdd;
@@ -696,9 +703,61 @@ async function favorite(item) {
   }
   toast(enabled ? "已收藏当前构图" : "已取消收藏");
 }
+async function copyText(text, itemId) {
+  if (navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {}
+  }
+  try {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.cssText = "position:fixed;left:-9999px;top:-9999px;opacity:0;user-select:text;-webkit-user-select:text";
+    document.body.append(ta);
+    ta.focus();
+    ta.select();
+    const ok = document.execCommand("copy");
+    ta.remove();
+    if (ok) return true;
+  } catch {}
+  if (itemId) {
+    try {
+      await api("copy_link", {id: itemId});
+      return true;
+    } catch {}
+  }
+  return false;
+}
+function flashCopied(btn) {
+  if (!btn) return;
+  const ic = btn.querySelector("i");
+  clearTimeout(btn._copyTimer);
+  btn.classList.add("copied");
+  if (ic) paintIcon(ic, "check");
+  btn._copyTimer = setTimeout(() => {
+    btn.classList.remove("copied");
+    if (ic) paintIcon(ic, "share-2");
+  }, 1300);
+}
+async function shareItem(item, btn) {
+  const url = item?.source_url;
+  if (!url) {
+    toast(L().shareNoLink);
+    return;
+  }
+  const ok = await copyText(url, item.id);
+  if (ok) {
+    flashCopied(btn);
+    toast(L().tCopied);
+  } else {
+    toast(L().tCopyFail);
+  }
+}
 function cardButton(label, glyph, fn) {
   const b = element("button","card-button"); b.title = label; b.setAttribute("aria-label",label);
-  b.append(icon(glyph)); b.onclick = act(fn); return b;
+  b.append(icon(glyph)); b.onclick = act(e => fn(b, e)); return b;
 }
 function calcMasonryCols() {
   return window.innerWidth <= 780 ? 2 : window.innerWidth <= 1120 ? 3 : 4;
@@ -751,6 +810,9 @@ function buildTile(i) {
   tile.append(btn);
   const quick = element("div","quick");
   if (i.available) quick.append(cardButton(L().quickApply,"monitor-up",()=>applyItem(i)));
+  const share = cardButton(i.source_url?L().shareLink:L().shareNoLink,"share-2",btn=>shareItem(i,btn));
+  if (!i.source_url) share.disabled = true;
+  quick.append(share);
   const heart = cardButton(i.favorite?L().favDel:L().favAdd,"heart",()=>favorite(i));
   toggled(heart,i.favorite); quick.append(heart);
   if (view==="daily") quick.append(cardButton(L().dismiss,"x",async()=>{
@@ -928,6 +990,7 @@ $("refresh").onclick = act(async()=>{
   } finally { busyRefresh=false; $("refresh").disabled=false; $("refresh").classList.remove("spinning"); }
 });
 $("favorite").onclick = act(()=>favorite(selected));
+$("share").onclick = act(()=>shareItem(selected, $("share")));
 async function applyItem(item) {
   if (!item?.available || !topology || pendingApply) return;
   if (selected?.id !== item.id) select(item);
